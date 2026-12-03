@@ -60,6 +60,21 @@ export type AvatarFrameId =
   | 'crimson_flame'
   | 'cyber_cyan';
 
+export type StudioThemeId =
+  | 'classic_gold'
+  | 'cyber_arena'
+  | 'crimson_gala'
+  | 'emerald_vault';
+
+export type PlayerTitleId =
+  | 'none'
+  | 'history_sage'
+  | 'blitz_flash'
+  | 'royale_king'
+  | 'boss_slayer'
+  | 'grand_millionaire'
+  | 'season_champion';
+
 export type EmoteId = 'clap' | 'fire' | 'shock' | 'brain' | 'sweat' | 'crown';
 
 export interface RoomEmoteEvent {
@@ -120,6 +135,12 @@ export interface UserProfileData extends PlayerInventory {
   clanId: string;
   clanTag: string;
   lastClanChestWeek: string;
+  seasonXp: number;
+  claimedSeasonTiers: number[];
+  unlockedThemes: StudioThemeId[];
+  equippedTheme: StudioThemeId;
+  equippedTitle: PlayerTitleId;
+  defeatedBosses: string[];
 }
 
 export interface LeaderboardEntryData {
@@ -136,6 +157,8 @@ export interface LeaderboardEntryData {
   clanTag: string;
   blitzBestScore: number;
   royaleWins: number;
+  equippedTitle: PlayerTitleId;
+  seasonLevel: number;
 }
 
 export interface RewardDefinition {
@@ -183,10 +206,16 @@ export interface MultiplayerPlayer {
   doubleActive: boolean;
   pvpRating?: number;
   equippedFrame?: AvatarFrameId;
+  equippedTitle?: PlayerTitleId;
   clanTag?: string;
   isBot?: boolean;
   eliminated?: boolean;
   eliminatedRound?: number | null;
+}
+
+export interface RoomSpectator {
+  id: string;
+  name: string;
 }
 
 export type RoomStatus = 'waiting' | 'question' | 'reveal' | 'finished';
@@ -206,6 +235,8 @@ export interface MultiplayerRoomState {
   lang: Language;
   packId: string;
   players: MultiplayerPlayer[];
+  spectators?: RoomSpectator[];
+  spectatorCount?: number;
   currentQuestion: {
     id: string;
     category: QuestionCategory;
@@ -228,6 +259,7 @@ export interface PublicRoomSummary {
   hostName: string;
   playerCount: number;
   maxPlayers: number;
+  spectatorCount?: number;
   totalRounds: number;
   lang: Language;
   status: RoomStatus;
@@ -258,4 +290,68 @@ export interface DailyChallengePayload {
   dateKey: string;
   questions: Question[];
   bonusGold: number;
+}
+
+export type DailyQuestMetric =
+  | 'play_matches'
+  | 'correct_answers'
+  | 'blitz_score'
+  | 'solo_level'
+  | 'boss_wins'
+  | 'flashcard_reviews';
+
+export interface DailyQuestDefinition {
+  id: string;
+  metric: DailyQuestMetric;
+  target: number;
+  goldReward: number;
+  xpReward: number;
+  title: Record<Language, string>;
+}
+
+export interface DailyQuestState {
+  dateKey: string;
+  progress: Record<string, number>;
+  claimedIds: string[];
+}
+
+export interface SeasonPassTier {
+  level: number;
+  xpRequired: number;
+  goldReward: number;
+  bonusItem?: ItemType;
+  bonusItemCount?: number;
+  titleReward?: PlayerTitleId;
+  label: Record<Language, string>;
+}
+
+export interface KnowledgeBossDef {
+  id: string;
+  category: QuestionCategory | 'all';
+  rounds: number;
+  accuracy: number;
+  minDelayMs: number;
+  maxDelayMs: number;
+  goldReward: number;
+  xpReward: number;
+  accentHex: string;
+  badgeText: string;
+  name: Record<Language, string>;
+  role: Record<Language, string>;
+  quote: Record<Language, string>;
+}
+
+export type MatchHistoryMode = 'solo' | 'daily' | 'blitz' | 'boss' | 'pvp' | 'royale';
+
+export interface MatchHistoryRecord {
+  id: string;
+  mode: MatchHistoryMode;
+  score: number;
+  goldEarned: number;
+  correctCount: number;
+  totalQuestions: number;
+  avgResponseSec: number;
+  result: 'win' | 'loss' | 'completed';
+  detail: string;
+  playedAt: string;
 }

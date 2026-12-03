@@ -26,16 +26,19 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { getCurrentWeekKey } from '../data/achievements.ts';
+import { computeSeasonLevel } from '../data/progression.ts';
 import { computeRankTier } from '../data/questions.ts';
 import type {
   AvatarFrameId,
   ClanData,
   Language,
   LeaderboardEntryData,
+  PlayerTitleId,
   Question,
   QuestionCategory,
   QuestionPackFull,
   RewardDefinition,
+  StudioThemeId,
   UserProfileData,
 } from '../types/game.ts';
 
@@ -184,6 +187,47 @@ function sanitizeClanTag(val: string | undefined): string {
   return val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 }
 
+function sanitizeTheme(theme: string | undefined): StudioThemeId {
+  if (
+    theme === 'cyber_arena' ||
+    theme === 'crimson_gala' ||
+    theme === 'emerald_vault'
+  ) {
+    return theme;
+  }
+  return 'classic_gold';
+}
+
+function sanitizeTitle(title: string | undefined): PlayerTitleId {
+  if (
+    title === 'history_sage' ||
+    title === 'blitz_flash' ||
+    title === 'royale_king' ||
+    title === 'boss_slayer' ||
+    title === 'grand_millionaire' ||
+    title === 'season_champion'
+  ) {
+    return title;
+  }
+  return 'none';
+}
+
+function sanitizeTierList(list: number[] | undefined): number[] {
+  if (!Array.isArray(list)) return [];
+  return Array.from(
+    new Set(
+      list
+        .map((n) => Math.floor(Number(n)))
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 15)
+    )
+  ).slice(0, 15);
+}
+
+function sanitizeThemeList(list: string[] | undefined): StudioThemeId[] {
+  const valid = (Array.isArray(list) ? list : []).map((t) => sanitizeTheme(t));
+  return Array.from(new Set<StudioThemeId>(['classic_gold', ...valid])).slice(0, 10);
+}
+
 function sanitizeProfileFields(user: User, input: UserProfileData) {
   const displayName = (input.displayName || user.displayName || 'Player').trim().slice(0, 60) || 'Player';
   const email = (user.email || input.email || '').trim().slice(0, 160);
@@ -218,6 +262,12 @@ function sanitizeProfileFields(user: User, input: UserProfileData) {
     clanId: sanitizeClanId(input.clanId),
     clanTag: sanitizeClanTag(input.clanTag),
     lastClanChestWeek: sanitizeDateKey(input.lastClanChestWeek),
+    seasonXp: clampInt(input.seasonXp ?? 0, 0, 1_000_000),
+    claimedSeasonTiers: sanitizeTierList(input.claimedSeasonTiers),
+    unlockedThemes: sanitizeThemeList(input.unlockedThemes),
+    equippedTheme: sanitizeTheme(input.equippedTheme),
+    equippedTitle: sanitizeTitle(input.equippedTitle),
+    defeatedBosses: sanitizeStringList(input.defeatedBosses ?? [], 15),
   };
 }
 
@@ -285,6 +335,29 @@ export async function loadOrCreateUserProfile(
         (localState.lastClanChestWeek || '') > (cloud.lastClanChestWeek || '')
           ? sanitizeDateKey(localState.lastClanChestWeek)
           : sanitizeDateKey(cloud.lastClanChestWeek),
+      seasonXp: Math.max(cloud.seasonXp ?? 0, localState.seasonXp ?? 0),
+      claimedSeasonTiers: sanitizeTierList([
+        ...(cloud.claimedSeasonTiers || []),
+        ...(localState.claimedSeasonTiers || []),
+      ]),
+      unlockedThemes: sanitizeThemeList([
+        ...(cloud.unlockedThemes || []),
+        ...(localState.unlockedThemes || []),
+      ]),
+      equippedTheme: sanitizeTheme(
+        localState.equippedTheme && localState.equippedTheme !== 'classic_gold'
+          ? localState.equippedTheme
+          : cloud.equippedTheme
+      ),
+      equippedTitle: sanitizeTitle(
+        localState.equippedTitle && localState.equippedTitle !== 'none'
+          ? localState.equippedTitle
+          : cloud.equippedTitle
+      ),
+      defeatedBosses: sanitizeStringList(
+        [...(cloud.defeatedBosses || []), ...(localState.defeatedBosses || [])],
+        15
+      ),
     };
 
     await syncUserProfileToCloud(user, merged);
@@ -317,6 +390,8 @@ export async function loadOrCreateUserProfile(
       clanTag: sanitized.clanTag,
       blitzBestScore: sanitized.blitzBestScore,
       royaleWins: sanitized.royaleWins,
+      equippedTitle: sanitized.equippedTitle,
+      seasonLevel: computeSeasonLevel(sanitized.seasonXp),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -363,6 +438,12 @@ export async function syncUserProfileToCloud(
       clanId: sanitized.clanId,
       clanTag: sanitized.clanTag,
       lastClanChestWeek: sanitized.lastClanChestWeek,
+      seasonXp: sanitized.seasonXp,
+      claimedSeasonTiers: sanitized.claimedSeasonTiers,
+      unlockedThemes: sanitized.unlockedThemes,
+      equippedTheme: sanitized.equippedTheme,
+      equippedTitle: sanitized.equippedTitle,
+      defeatedBosses: sanitized.defeatedBosses,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -391,6 +472,8 @@ export async function syncUserProfileToCloud(
     clanTag: sanitized.clanTag,
     blitzBestScore: sanitized.blitzBestScore,
     royaleWins: sanitized.royaleWins,
+    equippedTitle: sanitized.equippedTitle,
+    seasonLevel: computeSeasonLevel(sanitized.seasonXp),
     updatedAt: serverTimestamp(),
   };
 
@@ -443,6 +526,8 @@ export function subscribeLeaderboard(
           clanTag: sanitizeClanTag(typeof data.clanTag === 'string' ? data.clanTag : ''),
           blitzBestScore: Number(data.blitzBestScore ?? 0),
           royaleWins: Number(data.royaleWins ?? 0),
+          equippedTitle: sanitizeTitle(typeof data.equippedTitle === 'string' ? data.equippedTitle : 'none'),
+          seasonLevel: clampInt(Number(data.seasonLevel ?? 1), 1, 15),
         };
       });
       onData(items);

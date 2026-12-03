@@ -1,10 +1,16 @@
 import { ALL_QUESTIONS, QUESTION_PACKS_META } from '../data/questions.ts';
+import { getTodayUtcDateKey } from '../data/achievements.ts';
+import { getDailyQuestsForDate } from '../data/progression.ts';
 import type {
   CategoryMasteryStat,
+  DailyQuestMetric,
+  DailyQuestState,
   Language,
+  MatchHistoryRecord,
   Question,
   QuestionCategory,
   QuestionPackFull,
+  StudioThemeId,
   UserProfileData,
   WrongAnswerRecord,
 } from '../types/game.ts';
@@ -16,12 +22,15 @@ const PENDING_SYNC_KEY = 'tpdt_pending_sync_v1';
 const RECENT_IDS_KEY = 'tpdt_recent_qids_v1';
 const WRONG_ANSWERS_KEY = 'tpdt_wrong_answers_v1';
 const CATEGORY_STATS_KEY = 'tpdt_category_stats_v1';
+const DAILY_QUESTS_KEY = 'tpdt_daily_quests_v1';
+const MATCH_HISTORY_KEY = 'tpdt_match_history_v1';
 
 export interface AppSettings {
   soundEnabled: boolean;
   musicEnabled: boolean;
   hapticsEnabled: boolean;
   voiceEnabled: boolean;
+  voiceRate: number;
   liteMode: boolean;
   lang: Language;
 }
@@ -56,6 +65,12 @@ export function createDefaultProfile(lang: Language = 'vi'): UserProfileData {
     clanId: '',
     clanTag: '',
     lastClanChestWeek: '',
+    seasonXp: 0,
+    claimedSeasonTiers: [],
+    unlockedThemes: ['classic_gold'],
+    equippedTheme: 'classic_gold',
+    equippedTitle: 'none',
+    defeatedBosses: [],
   };
 }
 
@@ -65,6 +80,8 @@ export function loadLocalProfile(): UserProfileData {
     if (!raw) return createDefaultProfile('vi');
     const parsed = JSON.parse(raw) as Partial<UserProfileData>;
     const defaults = createDefaultProfile(parsed.preferredLang ?? 'vi');
+    const themesRaw = Array.isArray(parsed.unlockedThemes) ? parsed.unlockedThemes : [];
+    const unlockedThemes = Array.from(new Set<StudioThemeId>(['classic_gold', ...themesRaw]));
     return {
       ...defaults,
       ...parsed,
@@ -81,6 +98,16 @@ export function loadLocalProfile(): UserProfileData {
       clanId: typeof parsed.clanId === 'string' ? parsed.clanId : '',
       clanTag: typeof parsed.clanTag === 'string' ? parsed.clanTag : '',
       lastClanChestWeek: typeof parsed.lastClanChestWeek === 'string' ? parsed.lastClanChestWeek : '',
+      seasonXp: typeof parsed.seasonXp === 'number' ? parsed.seasonXp : 0,
+      claimedSeasonTiers: Array.isArray(parsed.claimedSeasonTiers)
+        ? parsed.claimedSeasonTiers.filter((n): n is number => typeof n === 'number')
+        : [],
+      unlockedThemes,
+      equippedTheme: parsed.equippedTheme ?? 'classic_gold',
+      equippedTitle: parsed.equippedTitle ?? 'none',
+      defeatedBosses: Array.isArray(parsed.defeatedBosses)
+        ? parsed.defeatedBosses.filter((x): x is string => typeof x === 'string')
+        : [],
     };
   } catch {
     return createDefaultProfile('vi');
@@ -104,6 +131,7 @@ export function loadAppSettings(): AppSettings {
         musicEnabled: false,
         hapticsEnabled: true,
         voiceEnabled: false,
+        voiceRate: 1.05,
         liteMode: false,
         lang: 'vi',
       };
@@ -114,6 +142,7 @@ export function loadAppSettings(): AppSettings {
       musicEnabled: parsed.musicEnabled ?? false,
       hapticsEnabled: parsed.hapticsEnabled ?? true,
       voiceEnabled: parsed.voiceEnabled ?? false,
+      voiceRate: typeof parsed.voiceRate === 'number' ? parsed.voiceRate : 1.05,
       liteMode: parsed.liteMode ?? false,
       lang: parsed.lang === 'en' || parsed.lang === 'ja' || parsed.lang === 'es' ? parsed.lang : 'vi',
     };
@@ -123,6 +152,7 @@ export function loadAppSettings(): AppSettings {
       musicEnabled: false,
       hapticsEnabled: true,
       voiceEnabled: false,
+      voiceRate: 1.05,
       liteMode: false,
       lang: 'vi',
     };
@@ -135,6 +165,78 @@ export function saveAppSettings(settings: AppSettings): void {
   } catch {
     // Ignore
   }
+}
+
+export function loadDailyQuestState(): DailyQuestState {
+  const today = getTodayUtcDateKey();
+  try {
+    const raw = localStorage.getItem(DAILY_QUESTS_KEY);
+    if (!raw) return { dateKey: today, progress: {}, claimedIds: [] };
+    const parsed = JSON.parse(raw) as Partial<DailyQuestState>;
+    if (parsed.dateKey !== today) {
+      return { dateKey: today, progress: {}, claimedIds: [] };
+    }
+    return {
+      dateKey: today,
+      progress: parsed.progress && typeof parsed.progress === 'object' ? parsed.progress : {},
+      claimedIds: Array.isArray(parsed.claimedIds) ? parsed.claimedIds : [],
+    };
+  } catch {
+    return { dateKey: today, progress: {}, claimedIds: [] };
+  }
+}
+
+export function saveDailyQuestState(state: DailyQuestState): void {
+  try {
+    localStorage.setItem(DAILY_QUESTS_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore
+  }
+}
+
+export function updateDailyQuestProgress(
+  metric: DailyQuestMetric,
+  value: number,
+  mode: 'add' | 'max' = 'add'
+): DailyQuestState {
+  const state = loadDailyQuestState();
+  const quests = getDailyQuestsForDate(state.dateKey);
+  const nextProgress = { ...state.progress };
+  for (const q of quests) {
+    if (q.metric !== metric) continue;
+    const prev = nextProgress[q.id] ?? 0;
+    nextProgress[q.id] = mode === 'max' ? Math.max(prev, value) : prev + value;
+  }
+  const nextState: DailyQuestState = { ...state, progress: nextProgress };
+  saveDailyQuestState(nextState);
+  return nextState;
+}
+
+export function loadMatchHistory(): MatchHistoryRecord[] {
+  try {
+    const raw = localStorage.getItem(MATCH_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as MatchHistoryRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordMatchHistory(entry: Omit<MatchHistoryRecord, 'id' | 'playedAt'>): MatchHistoryRecord[] {
+  const prev = loadMatchHistory();
+  const item: MatchHistoryRecord = {
+    ...entry,
+    id: `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    playedAt: new Date().toISOString(),
+  };
+  const next = [item, ...prev].slice(0, 25);
+  try {
+    localStorage.setItem(MATCH_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+  return next;
 }
 
 export function markPendingCloudSync(pending: boolean): void {
@@ -169,8 +271,8 @@ export function loadOfflinePacksMap(): Record<string, QuestionPackFull> {
     if (!raw) return { 'core-classic': coreFull };
     const parsed = JSON.parse(raw) as Record<string, QuestionPackFull>;
     return {
-      'core-classic': coreFull,
       ...parsed,
+      'core-classic': coreFull,
     };
   } catch {
     return { 'core-classic': coreFull };

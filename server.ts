@@ -65,6 +65,13 @@ interface InternalPlayer extends MultiplayerPlayer {
   lastEmoteAt: number;
 }
 
+interface InternalSpectator {
+  id: string;
+  name: string;
+  socket: WebSocket;
+  lastEmoteAt: number;
+}
+
 interface InternalRoom {
   code: string;
   mode: 'classic' | 'royale';
@@ -80,6 +87,7 @@ interface InternalRoom {
   packId: string;
   questions: Question[];
   players: Map<string, InternalPlayer>;
+  spectators: Map<string, InternalSpectator>;
   roundEndsAt: number | null;
   roundTimer: ReturnType<typeof setTimeout> | null;
   revealTimer: ReturnType<typeof setTimeout> | null;
@@ -100,7 +108,7 @@ interface QueueEntry {
 }
 
 const rooms = new Map<string, InternalRoom>();
-const socketMeta = new Map<WebSocket, { roomCode: string; playerId: string }>();
+const socketMeta = new Map<WebSocket, { roomCode: string; playerId: string; isSpectator?: boolean }>();
 const quickMatchQueue: QueueEntry[] = [];
 const sharedDecksStore = new Map<string, QuestionPackFull>();
 
@@ -279,6 +287,11 @@ function serializeRoom(room: InternalRoom): MultiplayerRoomState {
     lang: room.lang,
     packId: room.packId,
     players: sortedPlayers,
+    spectators: Array.from(room.spectators.values()).map((s) => ({
+      id: s.id,
+      name: s.name,
+    })),
+    spectatorCount: room.spectators.size,
     currentQuestion: activeQuestion
       ? {
           id: activeQuestion.id,
@@ -308,19 +321,24 @@ function broadcastRoom(room: InternalRoom): void {
       player.socket.send(payload);
     }
   }
+  for (const spec of room.spectators.values()) {
+    if (spec.socket.readyState === WebSocket.OPEN) {
+      spec.socket.send(payload);
+    }
+  }
 }
 
 function broadcastEmote(
   room: InternalRoom,
-  player: InternalPlayer,
+  sender: { id: string; name: string },
   emoteId: EmoteId
 ): void {
   const payload = JSON.stringify({
     type: 'room:emote',
     emote: {
       id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      playerId: player.id,
-      playerName: player.name,
+      playerId: sender.id,
+      playerName: sender.name,
       emoteId,
       sentAt: Date.now(),
     },
@@ -328,6 +346,11 @@ function broadcastEmote(
   for (const p of room.players.values()) {
     if (p.socket && p.socket.readyState === WebSocket.OPEN) {
       p.socket.send(payload);
+    }
+  }
+  for (const s of room.spectators.values()) {
+    if (s.socket.readyState === WebSocket.OPEN) {
+      s.socket.send(payload);
     }
   }
 }
@@ -539,6 +562,13 @@ function removePlayerFromRoom(ws: WebSocket): void {
 
   const room = rooms.get(meta.roomCode);
   if (!room) return;
+
+  if (meta.isSpectator) {
+    room.spectators.delete(meta.playerId);
+    broadcastRoom(room);
+    return;
+  }
+
   const player = room.players.get(meta.playerId);
   if (!player) return;
 
@@ -588,7 +618,7 @@ async function startServer() {
 
   app.get('/api/packs', (_req, res) => {
     res.json({
-      currentWeek: 52,
+      currentWeek: 55,
       nextDropIso: getNextSundayMidnightIso(),
       packs: QUESTION_PACKS_META,
     });
@@ -725,7 +755,7 @@ async function startServer() {
   app.get('/api/rooms', (_req, res) => {
     const publicList: PublicRoomSummary[] = [];
     for (const room of rooms.values()) {
-      if (room.isPublic && room.status === 'waiting') {
+      if (room.isPublic && room.status !== 'finished') {
         const host = room.players.get(room.hostId);
         publicList.push({
           code: room.code,
@@ -733,6 +763,7 @@ async function startServer() {
           hostName: host?.name ?? 'Host',
           playerCount: Array.from(room.players.values()).filter((p) => p.connected).length,
           maxPlayers: room.mode === 'royale' ? MAX_PLAYERS_ROYALE : MAX_PLAYERS_CLASSIC,
+          spectatorCount: room.spectators.size,
           totalRounds: room.totalRounds,
           lang: room.lang,
           status: room.status,
@@ -818,6 +849,7 @@ async function startServer() {
           packId: 'all',
           questions: selectMatchQuestions('all', 12),
           players: new Map([[playerId, humanPlayer]]),
+          spectators: new Map(),
           roundEndsAt: null,
           roundTimer: null,
           revealTimer: null,
@@ -919,6 +951,7 @@ async function startServer() {
               [p1.id, p1],
               [p2.id, p2],
             ]),
+            spectators: new Map(),
             roundEndsAt: null,
             roundTimer: null,
             revealTimer: null,
@@ -1017,6 +1050,7 @@ async function startServer() {
           packId,
           questions: [],
           players: new Map([[playerId, hostPlayer]]),
+          spectators: new Map(),
           roundEndsAt: null,
           roundTimer: null,
           revealTimer: null,
@@ -1102,10 +1136,62 @@ async function startServer() {
         return;
       }
 
+      if (type === 'join_spectator') {
+        removeFromQuickQueue(ws, true);
+        removePlayerFromRoom(ws);
+        const code = sanitizeText(msg.code, 12, '').toUpperCase();
+        const room = rooms.get(code);
+        if (!room) {
+          sendError(ws, 'ROOM_NOT_FOUND');
+          return;
+        }
+        const spectatorId = sanitizeText(
+          msg.playerId,
+          64,
+          `spec_${Math.random().toString(36).slice(2, 9)}`
+        );
+        const spectatorName = sanitizeText(msg.playerName, 40, 'Spectator');
+        if (room.spectators.size >= 25 && !room.spectators.has(spectatorId)) {
+          sendError(ws, 'SPECTATOR_LIMIT_REACHED');
+          return;
+        }
+        room.spectators.set(spectatorId, {
+          id: spectatorId,
+          name: spectatorName,
+          socket: ws,
+          lastEmoteAt: 0,
+        });
+        socketMeta.set(ws, { roomCode: code, playerId: spectatorId, isSpectator: true });
+        broadcastRoom(room);
+        return;
+      }
+
       const meta = socketMeta.get(ws);
       if (!meta) return;
       const room = rooms.get(meta.roomCode);
       if (!room) return;
+
+      if (meta.isSpectator) {
+        const spec = room.spectators.get(meta.playerId);
+        if (!spec) return;
+        if (type === 'send_emote') {
+          const emoteId = msg.emoteId as EmoteId;
+          const now = Date.now();
+          if (!VALID_EMOTES.includes(emoteId) || now - spec.lastEmoteAt < 1100) return;
+          spec.lastEmoteAt = now;
+          broadcastEmote(room, { id: spec.id, name: `${spec.name} (Spec)` }, emoteId);
+          return;
+        }
+        if (type === 'leave_room') {
+          removePlayerFromRoom(ws);
+          return;
+        }
+        if (type === 'sync_room') {
+          ws.send(JSON.stringify({ type: 'room:state', room: serializeRoom(room) }));
+        }
+        return;
+      }
+
       const player = room.players.get(meta.playerId);
       if (!player) return;
 

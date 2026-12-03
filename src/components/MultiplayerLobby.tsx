@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Crown,
+  Eye,
   Globe,
   Lock,
   LogOut,
@@ -10,6 +11,7 @@ import {
   MicOff,
   Play,
   RefreshCw,
+  Share2,
   Skull,
   Sparkles,
   Swords,
@@ -53,6 +55,7 @@ interface MultiplayerLobbyProps {
     isRanked: boolean,
     isRoyale?: boolean
   ) => void;
+  onOpenVictoryCard?: () => void;
 }
 
 const LETTERS = ['A', 'B', 'C', 'D'] as const;
@@ -68,6 +71,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   onToggleVoice,
   onConsumeItem,
   onMatchReward,
+  onOpenVictoryCard,
 }) => {
   const t = TRANSLATIONS[lang];
   const [wsConnected, setWsConnected] = useState(false);
@@ -77,9 +81,53 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const [queueSize, setQueueSize] = useState(0);
   const [joinCode, setJoinCode] = useState(initialRoomCode?.toUpperCase() ?? '');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lastAttemptedCode, setLastAttemptedCode] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [liveEmotes, setLiveEmotes] = useState<RoomEmoteEvent[]>([]);
   const myDivision = computePvpDivision(profile.pvpRating);
+
+  const specCopy = {
+    vi: {
+      watchLive: 'Xem trực tiếp',
+      spectatorBadge: 'Đang xem chế độ Khán giả',
+      spectatorHint: 'Bạn đang theo dõi trận đấu trực tiếp và có thể thả cảm xúc cổ vũ người chơi.',
+      spectatorCount: 'khán giả',
+      liveNow: 'Đang đấu',
+      waitingLobby: 'Đang chờ',
+      watchInstead: 'Phòng đã bắt đầu — vào xem trực tiếp?',
+      shareCard: 'Thẻ Chiến Thắng',
+    },
+    en: {
+      watchLive: 'Watch Live',
+      spectatorBadge: 'Spectator Mode Active',
+      spectatorHint: 'You are watching live and can send studio emotes to cheer players on.',
+      spectatorCount: 'watching',
+      liveNow: 'Live',
+      waitingLobby: 'Waiting',
+      watchInstead: 'Match already started — watch live instead?',
+      shareCard: 'Victory Card',
+    },
+    ja: {
+      watchLive: '観戦する',
+      spectatorBadge: '観戦モード中',
+      spectatorHint: '試合をライブ観戦中です。スタンプでプレイヤーを応援できます。',
+      spectatorCount: '人が観戦中',
+      liveNow: '対戦中',
+      waitingLobby: '待機中',
+      watchInstead: '試合は開始済みです — ライブ観戦しますか？',
+      shareCard: '勝利カード',
+    },
+    es: {
+      watchLive: 'Ver en vivo',
+      spectatorBadge: 'Modo Espectador',
+      spectatorHint: 'Estás viendo en vivo y puedes enviar reacciones para animar a los jugadores.',
+      spectatorCount: 'espectadores',
+      liveNow: 'En vivo',
+      waitingLobby: 'Esperando',
+      watchInstead: 'La partida ya empezó — ¿ver en vivo?',
+      shareCard: 'Tarjeta de Victoria',
+    },
+  }[lang];
 
   // Create room options
   const [createMode, setCreateMode] = useState<'classic' | 'royale'>('classic');
@@ -342,6 +390,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const handleJoinRoom = (code: string) => {
     const clean = code.trim().toUpperCase();
     if (!clean) return;
+    setLastAttemptedCode(clean);
     soundEngine.playClick();
     sendWs({
       type: 'join_room',
@@ -352,6 +401,19 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
       pvpRating: profile.pvpRating,
       equippedFrame: profile.equippedFrame,
       clanTag: profile.clanTag,
+    });
+  };
+
+  const handleSpectateRoom = (code: string) => {
+    const clean = code.trim().toUpperCase();
+    if (!clean) return;
+    setLastAttemptedCode(clean);
+    soundEngine.playClick();
+    sendWs({
+      type: 'join_spectator',
+      code: clean,
+      playerId: profile.uid,
+      playerName: profile.displayName,
     });
   };
 
@@ -424,9 +486,12 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   // --- Active Room View ---
   if (room) {
     const me = room.players.find((p) => p.id === profile.uid);
-    const isHost = room.hostId === profile.uid;
+    const isSpectator = !me;
+    const isHost = !isSpectator && room.hostId === profile.uid;
     const isRoyale = room.mode === 'royale';
     const isEliminated = Boolean(me?.eliminated);
+    const canAnswer = !isSpectator && !isEliminated;
+    const spectatorCount = room.spectatorCount ?? room.spectators?.length ?? 0;
     const maxCap = isRoyale ? 10 : 8;
     const activePlayers = isRoyale ? room.players.filter((p) => !p.eliminated) : room.players;
     const answeredCount = activePlayers.filter((p) => p.answeredCurrent).length;
@@ -459,6 +524,15 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                   <span aria-hidden="true">·</span>
                   <span className="font-mono-num text-[#F2C964] font-semibold">
                     {t.royalePotLabel}: {room.potGold ?? 500} Gold
+                  </span>
+                </>
+              )}
+              {spectatorCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-num text-sky-300 inline-flex items-center gap-1">
+                    <Eye className="w-3.5 h-3.5" />
+                    {spectatorCount} {specCopy.spectatorCount}
                   </span>
                 </>
               )}
@@ -508,6 +582,16 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             </button>
           </div>
         </div>
+
+        {isSpectator && (
+          <div className="rounded-xl border border-sky-400/35 bg-sky-950/35 px-4 py-3 text-xs text-sky-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold text-sky-300">
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>{specCopy.spectatorBadge}</span>
+            </div>
+            <span className="text-sky-200/80">{specCopy.spectatorHint}</span>
+          </div>
+        )}
 
         {/* WAITING LOBBY */}
         {room.status === 'waiting' && (
@@ -578,7 +662,9 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 </div>
               </div>
 
-              {isHost ? (
+              {isSpectator ? (
+                <p className="text-xs text-center text-sky-300 py-2">{specCopy.spectatorHint}</p>
+              ) : isHost ? (
                 <button
                   onClick={() => sendWs({ type: 'start_match' })}
                   className="w-full min-h-[48px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964] inline-flex items-center justify-center gap-2"
@@ -657,14 +743,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                     else cls = 'bg-[#0B1528] border-white/8 text-slate-400';
                   } else if (isMine) {
                     cls = 'bg-[#E5B84B] border-[#F7DA82] text-[#060D1C] font-semibold';
-                  } else if (isEliminated) {
-                    cls = 'bg-[#0B1528] border-white/8 text-slate-500 opacity-60 cursor-not-allowed';
+                  } else if (!canAnswer) {
+                    cls = 'bg-[#0B1528] border-white/8 text-slate-500 opacity-65 cursor-not-allowed';
                   }
 
                   return (
                     <button
                       key={idx}
-                      disabled={room.status !== 'question' || selectedAnswer !== null || isEliminated}
+                      disabled={room.status !== 'question' || selectedAnswer !== null || !canAnswer}
                       onClick={() => handleSubmitAnswer(idx)}
                       className={`min-h-[60px] rounded-xl border px-4 py-3.5 text-left flex items-center justify-between gap-3 transition-colors ${cls}`}
                     >
@@ -682,7 +768,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               </div>
 
               {/* Multiplayer Double Booster */}
-              {room.status === 'question' && selectedAnswer === null && !isEliminated && (
+              {room.status === 'question' && selectedAnswer === null && canAnswer && (
                 <div className="flex justify-end">
                   <button
                     disabled={profile.itemDoublePrize <= 0 || me?.doubleActive}
@@ -827,6 +913,15 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                   {t.playAgain}
                 </button>
               )}
+              {onOpenVictoryCard && !isSpectator && (
+                <button
+                  onClick={onOpenVictoryCard}
+                  className="min-h-[48px] px-5 rounded-xl border border-[#E5B84B]/45 bg-[#060D1C] text-[#F2C964] font-semibold text-sm hover:bg-[#132340] inline-flex items-center gap-2"
+                >
+                  <Share2 className="w-4 h-4" />
+                  {specCopy.shareCard}
+                </button>
+              )}
               <button
                 onClick={handleLeaveRoom}
                 className="min-h-[48px] px-6 rounded-xl border border-white/15 bg-[#060D1C] text-slate-200 font-medium text-sm"
@@ -855,8 +950,19 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
       )}
 
       {errorMsg && (
-        <div className="rounded-xl border border-red-500/30 bg-red-950/30 px-4 py-3 text-xs text-red-200">
-          {errorMsg}
+        <div className="rounded-xl border border-red-500/30 bg-red-950/30 px-4 py-3 text-xs text-red-200 flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {errorMsg === 'MATCH_ALREADY_STARTED' ? specCopy.watchInstead : errorMsg}
+          </span>
+          {errorMsg === 'MATCH_ALREADY_STARTED' && (lastAttemptedCode || joinCode.trim()) && (
+            <button
+              onClick={() => handleSpectateRoom(lastAttemptedCode || joinCode.trim())}
+              className="min-h-[34px] px-3 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 font-semibold hover:bg-sky-500/30 inline-flex items-center gap-1.5"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              {specCopy.watchLive}
+            </button>
+          )}
         </div>
       )}
 
@@ -1037,20 +1143,29 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
         <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-6 space-y-5">
           <h2 className="font-display font-bold text-lg text-white">{t.joinRoom}</h2>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap gap-2">
             <input
               type="text"
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 8))}
               placeholder={t.roomCodePlaceholder}
-              className="flex-1 min-h-[48px] rounded-xl bg-[#060D1C] border border-white/15 px-4 font-mono-num text-sm uppercase tracking-wider text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E5B84B]"
+              className="flex-1 min-w-[140px] min-h-[48px] rounded-xl bg-[#060D1C] border border-white/15 px-4 font-mono-num text-sm uppercase tracking-wider text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E5B84B]"
             />
             <button
               disabled={!wsConnected || joinCode.trim().length < 4}
               onClick={() => handleJoinRoom(joinCode)}
-              className="min-h-[48px] px-5 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964] disabled:opacity-40 whitespace-nowrap shrink-0"
+              className="min-h-[48px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] disabled:opacity-40 whitespace-nowrap shrink-0"
             >
               {t.joinRoom}
+            </button>
+            <button
+              disabled={!wsConnected || joinCode.trim().length < 4}
+              onClick={() => handleSpectateRoom(joinCode)}
+              className="min-h-[48px] px-3.5 rounded-xl border border-sky-400/45 bg-sky-950/30 text-sky-200 font-semibold text-xs hover:bg-sky-900/45 disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              title={specCopy.watchLive}
+            >
+              <Eye className="w-4 h-4" />
+              <span className="hidden sm:inline">{specCopy.watchLive}</span>
             </button>
           </div>
 
@@ -1070,28 +1185,58 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               <p className="text-xs text-slate-500 py-4">{t.noPublicRooms}</p>
             ) : (
               <ul className="divide-y divide-white/8">
-                {publicRooms.map((r) => (
-                  <li key={r.code} className="py-3 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-medium text-white flex items-center gap-2">
-                        <span className="font-mono-num text-[#F2C964]">{r.code}</span>
-                        <span className="text-slate-400">·</span>
-                        <span>{r.hostName}</span>
+                {publicRooms.map((r) => {
+                  const isLive = r.status !== 'waiting';
+                  return (
+                    <li key={r.code} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-medium text-white flex items-center gap-2">
+                          <span className="font-mono-num text-[#F2C964]">{r.code}</span>
+                          <span className="text-slate-400">·</span>
+                          <span>{r.hostName}</span>
+                          <span className="text-slate-500">·</span>
+                          <span className={`text-xs font-semibold ${isLive ? 'text-rose-300' : 'text-emerald-400'}`}>
+                            {isLive ? specCopy.liveNow : specCopy.waitingLobby}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-400 font-mono-num mt-0.5 flex items-center gap-2">
+                          <span>
+                            {r.playerCount}/{r.maxPlayers} · {r.totalRounds} {t.roundsLabel}
+                          </span>
+                          {(r.spectatorCount ?? 0) > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="text-sky-300 inline-flex items-center gap-1">
+                                <Eye className="w-3 h-3" />
+                                {r.spectatorCount}
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-400 font-mono-num mt-0.5">
-                        {r.playerCount}/{r.maxPlayers} · {r.totalRounds} {t.roundsLabel}
+                      <div className="flex items-center gap-2">
+                        {!isLive && (
+                          <button
+                            disabled={!wsConnected}
+                            onClick={() => handleJoinRoom(r.code)}
+                            className="min-h-[38px] px-3.5 rounded-lg border border-[#E5B84B]/50 text-xs font-semibold text-[#F2C964] hover:bg-[#E5B84B] hover:text-[#060D1C] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <Users className="w-3.5 h-3.5" />
+                            {t.joinRoom}
+                          </button>
+                        )}
+                        <button
+                          disabled={!wsConnected}
+                          onClick={() => handleSpectateRoom(r.code)}
+                          className="min-h-[38px] px-3.5 rounded-lg border border-sky-400/45 bg-sky-950/30 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          {specCopy.watchLive}
+                        </button>
                       </div>
-                    </div>
-                    <button
-                      disabled={!wsConnected}
-                      onClick={() => handleJoinRoom(r.code)}
-                      className="min-h-[40px] px-4 rounded-lg border border-[#E5B84B]/50 text-xs font-semibold text-[#F2C964] hover:bg-[#E5B84B] hover:text-[#060D1C] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Users className="w-3.5 h-3.5" />
-                      {t.joinRoom}
-                    </button>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

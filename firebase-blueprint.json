@@ -106,6 +106,29 @@
           "type": "string",
           "maxLength": 16
         },
+        "seasonXp": {
+          "type": "integer"
+        },
+        "claimedSeasonTiers": {
+          "type": "array",
+          "description": "Bounded list of claimed Season Pass tier numbers (max 15)"
+        },
+        "unlockedThemes": {
+          "type": "array",
+          "description": "Bounded list of unlocked studio lighting theme IDs (max 10)"
+        },
+        "equippedTheme": {
+          "type": "string",
+          "enum": ["classic_gold", "cyber_arena", "crimson_gala", "emerald_vault"]
+        },
+        "equippedTitle": {
+          "type": "string",
+          "enum": ["none", "history_sage", "blitz_flash", "royale_king", "boss_slayer", "grand_millionaire", "season_champion"]
+        },
+        "defeatedBosses": {
+          "type": "array",
+          "description": "Bounded list of defeated Knowledge Boss IDs (max 15)"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -144,6 +167,12 @@
         "clanId",
         "clanTag",
         "lastClanChestWeek",
+        "seasonXp",
+        "claimedSeasonTiers",
+        "unlockedThemes",
+        "equippedTheme",
+        "equippedTitle",
+        "defeatedBosses",
         "createdAt",
         "updatedAt"
       ]
@@ -201,6 +230,13 @@
         "royaleWins": {
           "type": "integer"
         },
+        "equippedTitle": {
+          "type": "string",
+          "enum": ["none", "history_sage", "blitz_flash", "royale_king", "boss_slayer", "grand_millionaire", "season_champion"]
+        },
+        "seasonLevel": {
+          "type": "integer"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -224,6 +260,8 @@
         "clanTag",
         "blitzBestScore",
         "royaleWins",
+        "equippedTitle",
+        "seasonLevel",
         "createdAt",
         "updatedAt"
       ]

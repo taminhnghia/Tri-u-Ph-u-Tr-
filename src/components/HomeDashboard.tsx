@@ -4,11 +4,14 @@ import {
   BookOpenCheck,
   CalendarCheck,
   Check,
+  CheckCircle2,
   Cloud,
+  Crown,
   Download,
   Flame,
   Gauge,
   Globe,
+  History,
   Loader2,
   LogOut,
   Mic,
@@ -16,6 +19,7 @@ import {
   Music,
   Play,
   RefreshCw,
+  Share2,
   Shield,
   Skull,
   Smartphone,
@@ -36,10 +40,23 @@ import {
   getTodayUtcDateKey,
 } from '../data/achievements.ts';
 import { LANGUAGE_OPTIONS, TRANSLATIONS } from '../data/i18n.ts';
+import {
+  KNOWLEDGE_BOSSES,
+  PLAYER_TITLES,
+  XP_PER_SEASON_LEVEL,
+  computeSeasonLevel,
+  getDailyQuestsForDate,
+} from '../data/progression.ts';
 import { ALL_QUESTIONS, ASSETS, QUESTION_PACKS_META } from '../data/questions.ts';
 import { usePWAInstall } from '../hooks/usePWAInstall.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
-import type { Language, QuestionCategory, UserProfileData } from '../types/game.ts';
+import type {
+  DailyQuestDefinition,
+  DailyQuestState,
+  Language,
+  QuestionCategory,
+  UserProfileData,
+} from '../types/game.ts';
 
 interface HomeDashboardProps {
   lang: Language;
@@ -52,25 +69,33 @@ interface HomeDashboardProps {
   musicEnabled: boolean;
   hapticsEnabled: boolean;
   voiceEnabled: boolean;
+  voiceRate: number;
   liteMode: boolean;
   offlineQuestionCount: number;
   wrongAnswersCount: number;
+  matchHistoryCount: number;
+  dailyQuests: DailyQuestState;
   syncStatus: 'idle' | 'syncing' | 'synced';
   onSelectCategory: (cat: QuestionCategory | 'all') => void;
   onStartSolo: () => void;
   onStartDaily: () => void;
   onStartBlitz: () => void;
+  onStartBoss: () => void;
   onStartInstantRoyale: () => void;
   onDailyCheckIn: () => void;
+  onClaimDailyQuest: (quest: DailyQuestDefinition) => void;
   onOpenMultiplayer: () => void;
   onOpenPacks: () => void;
   onOpenRewards: () => void;
   onOpenStudyNotebook: () => void;
+  onOpenMatchHistory: () => void;
+  onOpenVictoryCard: () => void;
   onChangeLang: (lang: Language) => void;
   onToggleSound: () => void;
   onToggleMusic: () => void;
   onToggleHaptics: () => void;
   onToggleVoice: () => void;
+  onCycleVoiceRate: () => void;
   onToggleLiteMode: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -94,25 +119,33 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   musicEnabled,
   hapticsEnabled,
   voiceEnabled,
+  voiceRate,
   liteMode,
   offlineQuestionCount,
   wrongAnswersCount,
+  matchHistoryCount,
+  dailyQuests,
   syncStatus,
   onSelectCategory,
   onStartSolo,
   onStartDaily,
   onStartBlitz,
+  onStartBoss,
   onStartInstantRoyale,
   onDailyCheckIn,
+  onClaimDailyQuest,
   onOpenMultiplayer,
   onOpenPacks,
   onOpenRewards,
   onOpenStudyNotebook,
+  onOpenMatchHistory,
+  onOpenVictoryCard,
   onChangeLang,
   onToggleSound,
   onToggleMusic,
   onToggleHaptics,
   onToggleVoice,
+  onCycleVoiceRate,
   onToggleLiteMode,
   onSignIn,
   onSignOut,
@@ -128,6 +161,89 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const dailyDoneToday = profile.lastDailyDate === todayKey;
   const pvpDivision = computePvpDivision(profile.pvpRating);
   const frameStyle = AVATAR_FRAMES[profile.equippedFrame ?? 'default'];
+  const seasonLevel = computeSeasonLevel(profile.seasonXp ?? 0);
+  const nextTierXp = Math.min(15, seasonLevel) * XP_PER_SEASON_LEVEL;
+  const seasonProgressPct = Math.min(100, Math.round(((profile.seasonXp ?? 0) / (15 * XP_PER_SEASON_LEVEL)) * 100));
+  const todaysQuests = getDailyQuestsForDate(dailyQuests.dateKey);
+  const activeTitle =
+    profile.equippedTitle && profile.equippedTitle !== 'none'
+      ? PLAYER_TITLES[profile.equippedTitle].label[lang]
+      : '';
+
+  const w3 = {
+    vi: {
+      questsTitle: 'Nhiệm Vụ Hôm Nay',
+      questsSub: 'Hoàn thành 3 nhiệm vụ xoay vòng để nhận Vàng & Season XP',
+      claimBtn: 'Nhận quà',
+      claimed: 'Đã nhận',
+      seasonPassLabel: 'Hành Trình Mùa Giải',
+      openPass: 'Mở Season Pass & Chủ đề',
+      bossTag: '5 Boss Chuyên Ngành · Đấu 1v1',
+      bossTitle: 'Thách Đấu Boss Trí Tuệ',
+      bossDesc: 'Đấu trí trực diện với 5 chuyên gia AI theo chủ đề (Khoa học, Lịch sử, Địa lý, Công nghệ, Siêu Trí Tuệ).',
+      bossBtn: 'Chọn Boss đấu ngay',
+      bossDefeated: 'đã hạ',
+      historyTitle: 'Lịch sử & Thống kê',
+      historySub: 'trận gần nhất · Tốc độ & Độ chính xác',
+      victoryTitle: 'Thẻ Chiến Tích PNG',
+      victorySub: 'Xuất ảnh 1200×630 chia sẻ kỷ lục & danh hiệu',
+      voiceSpeedTitle: 'Tốc độ đọc MC',
+    },
+    en: {
+      questsTitle: 'Daily Quests',
+      questsSub: 'Complete 3 rotating quests for Gold & Season Pass XP',
+      claimBtn: 'Claim',
+      claimed: 'Claimed',
+      seasonPassLabel: 'Season Pass Journey',
+      openPass: 'Open Pass & Themes',
+      bossTag: '5 Specialist Bosses · 1v1 Duel',
+      bossTitle: 'Knowledge Boss Challenge',
+      bossDesc: 'Battle 5 domain-expert AI bosses across Science, History, Geography, Tech & Grandmaster Trivia.',
+      bossBtn: 'Challenge Bosses',
+      bossDefeated: 'defeated',
+      historyTitle: 'Match History & Stats',
+      historySub: 'recent runs · Speed & Accuracy trend',
+      victoryTitle: 'Victory Card PNG',
+      victorySub: 'Export 1200×630 high-res career card',
+      voiceSpeedTitle: 'MC Voice Speed',
+    },
+    ja: {
+      questsTitle: 'デイリークエスト',
+      questsSub: '毎日3つの目標を達成してゴールドとシーズンXPを獲得',
+      claimBtn: '受取',
+      claimed: '受取済',
+      seasonPassLabel: 'シーズンパス進行',
+      openPass: 'パス＆テーマを開く',
+      bossTag: '5人の専門ボス・1v1対決',
+      bossTitle: '知識ボス討伐戦',
+      bossDesc: '科学・歴史・地理・テック・総合の5人のAIスペシャリストと直接対決。',
+      bossBtn: 'ボスに挑戦',
+      bossDefeated: '体撃破',
+      historyTitle: '対戦履歴＆分析',
+      historySub: '件の記録・回答速度と正答率',
+      victoryTitle: '勝利カード PNG',
+      victorySub: '1200×630の高画質戦績カードを保存',
+      voiceSpeedTitle: 'MC読み上げ速度',
+    },
+    es: {
+      questsTitle: 'Misiones Diarias',
+      questsSub: 'Completa 3 misiones rotativas para ganar Oro y XP de Temporada',
+      claimBtn: 'Reclamar',
+      claimed: 'Reclamado',
+      seasonPassLabel: 'Pase de Temporada',
+      openPass: 'Abrir Pase y Temas',
+      bossTag: '5 Jefes Especialistas · Duelo 1v1',
+      bossTitle: 'Desafío de Jefes del Saber',
+      bossDesc: 'Enfréntate a 5 jefes expertos de IA en Ciencia, Historia, Geografía, Tecnología y Gran Maestro.',
+      bossBtn: 'Elegir Jefe',
+      bossDefeated: 'derrotados',
+      historyTitle: 'Historial y Estadísticas',
+      historySub: 'partidas recientes · Velocidad y Precisión',
+      victoryTitle: 'Tarjeta de Victoria PNG',
+      victorySub: 'Exporta tu tarjeta 1200×630 en alta calidad',
+      voiceSpeedTitle: 'Velocidad de Voz MC',
+    },
+  }[lang];
 
   const topicOptions: (QuestionCategory | 'all')[] = [
     'all',
@@ -219,6 +335,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             {voiceEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4 text-slate-500" />}
             <span className="hidden xl:inline">{voiceEnabled ? t.voiceOn : t.voiceOff}</span>
           </button>
+
+          {voiceEnabled && (
+            <button
+              onClick={onCycleVoiceRate}
+              className="min-h-[42px] px-2.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/35 font-mono-num text-xs font-bold text-[#F2C964] hover:border-[#E5B84B] whitespace-nowrap"
+              title={w3.voiceSpeedTitle}
+            >
+              {voiceRate}x
+            </button>
+          )}
 
           <button
             onClick={onToggleLiteMode}
@@ -474,9 +600,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </section>
 
-      {/* Quick Action Modes: 60s Blitz Combo + Battle Royale Knockout */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-6 rounded-2xl bg-[#0E1A30] border border-amber-400/30 p-5 sm:p-6 flex flex-col justify-between gap-4">
+      {/* Quick Action Modes: 60s Blitz + Battle Royale + Knowledge Boss Challenge */}
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+        <div className="rounded-2xl bg-[#0E1A30] border border-amber-400/30 p-5 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-amber-300 inline-flex items-center gap-1.5">
@@ -484,17 +610,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 60s · Combo ×4
               </span>
               <span className="font-mono-num text-slate-300">
-                {t.blitzBestLabel}: <strong className="text-[#F2C964]">{profile.blitzBestScore.toLocaleString()}</strong>
+                <strong className="text-[#F2C964]">{profile.blitzBestScore.toLocaleString()}</strong>
               </span>
             </div>
             <h2 className="font-display font-bold text-lg text-white">{t.blitzTitle}</h2>
-            <p className="text-xs sm:text-sm text-slate-300">{t.blitzSubtitle}</p>
+            <p className="text-xs text-slate-300 leading-relaxed">{t.blitzSubtitle}</p>
           </div>
           <div className="flex items-center justify-between gap-3 pt-1">
-            <span className="text-xs text-emerald-300 font-medium">{t.blitzBonusTime}</span>
+            <span className="text-xs text-emerald-300 font-medium truncate">{t.blitzBonusTime}</span>
             <button
               onClick={onStartBlitz}
-              className="min-h-[44px] px-5 rounded-xl bg-amber-400 text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-amber-300 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[42px] px-4 rounded-xl bg-amber-400 text-[#060D1C] font-bold text-xs hover:bg-amber-300 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Zap className="w-3.5 h-3.5 fill-current" />
               {t.blitzPlayBtn}
@@ -502,31 +628,163 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-6 rounded-2xl bg-[#0E1A30] border border-rose-400/30 p-5 sm:p-6 flex flex-col justify-between gap-4">
+        <div className="rounded-2xl bg-[#0E1A30] border border-rose-400/30 p-5 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-rose-300 inline-flex items-center gap-1.5">
                 <Skull className="w-4 h-4" />
-                10 Players · {t.royalePotLabel}: 500 Gold
+                10P · 500 Gold
               </span>
               <span className="font-mono-num text-slate-300">
                 ★ <strong className="text-rose-300">{profile.royaleWins}</strong>
               </span>
             </div>
             <h2 className="font-display font-bold text-lg text-white">{t.royaleTitle}</h2>
-            <p className="text-xs sm:text-sm text-slate-300">{t.royaleSubtitle}</p>
+            <p className="text-xs text-slate-300 leading-relaxed">{t.royaleSubtitle}</p>
           </div>
           <div className="flex items-center justify-between gap-3 pt-1">
             <span className="text-xs text-slate-400 truncate">{t.royaleFillBotsNote}</span>
             <button
               disabled={!isOnline}
               onClick={onStartInstantRoyale}
-              className="min-h-[44px] px-5 rounded-xl bg-rose-500 text-white font-bold text-xs sm:text-sm hover:bg-rose-400 disabled:opacity-40 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[42px] px-4 rounded-xl bg-rose-500 text-white font-bold text-xs hover:bg-rose-400 disabled:opacity-40 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Skull className="w-3.5 h-3.5" />
               {t.royaleQuickBtn}
             </button>
           </div>
+        </div>
+
+        <div className="rounded-2xl bg-[#0E1A30] border border-violet-400/35 p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-violet-300 inline-flex items-center gap-1.5">
+                <Swords className="w-4 h-4" />
+                {w3.bossTag}
+              </span>
+              <span className="font-mono-num text-slate-300">
+                <strong className="text-violet-300">
+                  {(profile.defeatedBosses ?? []).length}/{KNOWLEDGE_BOSSES.length}
+                </strong>{' '}
+                {w3.bossDefeated}
+              </span>
+            </div>
+            <h2 className="font-display font-bold text-lg text-white">{w3.bossTitle}</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">{w3.bossDesc}</p>
+          </div>
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-xs text-[#F2C964] font-mono-num font-semibold">+260–550 Gold</span>
+            <button
+              onClick={onStartBoss}
+              className="min-h-[42px] px-4 rounded-xl bg-violet-500 text-white font-bold text-xs hover:bg-violet-400 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              {w3.bossBtn}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Daily Quests + Season Pass Quick Strip */}
+      <section className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/10">
+          <div className="space-y-1">
+            <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-[#E5B84B]" />
+              {w3.questsTitle}
+            </h2>
+            <p className="text-xs text-slate-400">{w3.questsSub}</p>
+          </div>
+
+          <button
+            onClick={onOpenRewards}
+            className="min-h-[40px] px-4 rounded-xl bg-[#060D1C] border border-[#E5B84B]/40 text-xs font-semibold text-[#F2C964] hover:border-[#E5B84B] inline-flex items-center gap-2 whitespace-nowrap"
+          >
+            <Crown className="w-4 h-4" />
+            <span>
+              {w3.seasonPassLabel} · Lv.{seasonLevel}/15
+            </span>
+          </button>
+        </div>
+
+        {/* Season Pass Mini Bar */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-slate-400 font-mono-num">
+            <span>
+              {activeTitle ? `${activeTitle} · ` : ''}Season Lv.{seasonLevel}
+            </span>
+            <span>
+              {(profile.seasonXp ?? 0).toLocaleString()} / {(15 * XP_PER_SEASON_LEVEL).toLocaleString()} XP (Next: {nextTierXp} XP)
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-[#060D1C] overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-[#E5B84B] to-sky-400 transition-all duration-300"
+              style={{ width: `${seasonProgressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* 3 Daily Quests */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {todaysQuests.map((quest) => {
+            const currentVal = Math.min(quest.target, dailyQuests.progress[quest.id] ?? 0);
+            const pct = Math.min(100, Math.round((currentVal / quest.target) * 100));
+            const isClaimed = dailyQuests.claimedIds.includes(quest.id);
+            const canClaim = currentVal >= quest.target && !isClaimed;
+
+            return (
+              <div
+                key={quest.id}
+                className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
+                  isClaimed
+                    ? 'bg-emerald-950/20 border-emerald-500/30'
+                    : canClaim
+                      ? 'bg-[#132340] border-[#E5B84B]/60'
+                      : 'bg-[#060D1C] border-white/10'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-white leading-snug">
+                    {quest.title[lang]}
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
+                    <span>
+                      {currentVal}/{quest.target}
+                    </span>
+                    <span className="text-[#F2C964]">
+                      +{quest.goldReward}G · +{quest.xpReward} XP
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        isClaimed || canClaim ? 'bg-emerald-400' : 'bg-[#E5B84B]'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  disabled={!canClaim}
+                  onClick={() => {
+                    soundEngine.playMilestone();
+                    onClaimDailyQuest(quest);
+                  }}
+                  className={`w-full min-h-[36px] rounded-lg text-xs font-bold transition-colors ${
+                    isClaimed
+                      ? 'bg-emerald-950/50 text-emerald-300 border border-emerald-500/30 cursor-default'
+                      : canClaim
+                        ? 'bg-[#E5B84B] text-[#060D1C] hover:bg-[#F2C964]'
+                        : 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
+                  }`}
+                >
+                  {isClaimed ? w3.claimed : w3.claimBtn}
+                </button>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -561,54 +819,62 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </section>
 
-      {/* Feature Highlights Row (Study Notebook + Tactical Items + Achievements) */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      {/* Feature Highlights Row (Study + Flashcards, Match History, Victory Card, Armory & Pass) */}
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <button
           onClick={onOpenStudyNotebook}
-          className="text-left rounded-2xl bg-[#0E1A30] border border-white/10 hover:border-[#E5B84B]/50 p-5 flex items-start gap-4 transition-colors"
+          className="text-left rounded-2xl bg-[#0E1A30] border border-white/10 hover:border-[#E5B84B]/50 p-5 flex items-start gap-3.5 transition-colors"
         >
-          <div className="w-12 h-12 rounded-xl bg-[#060D1C] border border-white/10 flex items-center justify-center shrink-0">
-            <BookOpenCheck className="w-6 h-6 text-[#E5B84B]" />
+          <div className="w-11 h-11 rounded-xl bg-[#060D1C] border border-white/10 flex items-center justify-center shrink-0">
+            <BookOpenCheck className="w-5 h-5 text-[#E5B84B]" />
           </div>
-          <div className="space-y-1">
-            <h2 className="font-display font-bold text-base text-white">{t.studyTitle}</h2>
+          <div className="space-y-1 min-w-0">
+            <h2 className="font-display font-bold text-sm text-white truncate">{t.studyTitle}</h2>
             <p className="text-xs text-slate-400 leading-relaxed">
-              {t.mistakesTitle}: <strong className="text-[#F2C964] font-mono-num">{wrongAnswersCount}</strong> · {t.radarTitle}
+              <strong className="text-[#F2C964] font-mono-num">{wrongAnswersCount}</strong> · Flashcards & Radar
             </p>
           </div>
         </button>
 
-        <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 flex items-start gap-4">
-          <div className="w-12 h-12 rounded-xl overflow-hidden border border-white/10 bg-[#060D1C] shrink-0">
-            <img
-              src={ASSETS.legendShield}
-              alt={t.itemsTitle}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
+        <button
+          onClick={onOpenMatchHistory}
+          className="text-left rounded-2xl bg-[#0E1A30] border border-white/10 hover:border-[#E5B84B]/50 p-5 flex items-start gap-3.5 transition-colors"
+        >
+          <div className="w-11 h-11 rounded-xl bg-[#060D1C] border border-white/10 flex items-center justify-center shrink-0">
+            <History className="w-5 h-5 text-sky-300" />
           </div>
-          <div className="space-y-1">
-            <h2 className="font-display font-bold text-base text-white flex items-center gap-1.5">
-              <Shield className="w-4 h-4 text-emerald-400" />
-              {t.itemsTitle}
-            </h2>
-            <p className="text-xs text-slate-400 leading-relaxed font-mono-num">
-              ×{profile.itemSafetyShield} · ×{profile.itemTimeFreeze} · ×{profile.itemDoublePrize} · ×{profile.itemExpertHint}
+          <div className="space-y-1 min-w-0">
+            <h2 className="font-display font-bold text-sm text-white truncate">{w3.historyTitle}</h2>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              <strong className="text-sky-300 font-mono-num">{matchHistoryCount}</strong> {w3.historySub}
             </p>
           </div>
-        </div>
+        </button>
+
+        <button
+          onClick={onOpenVictoryCard}
+          className="text-left rounded-2xl bg-[#0E1A30] border border-white/10 hover:border-[#E5B84B]/50 p-5 flex items-start gap-3.5 transition-colors"
+        >
+          <div className="w-11 h-11 rounded-xl bg-[#060D1C] border border-white/10 flex items-center justify-center shrink-0">
+            <Share2 className="w-5 h-5 text-emerald-400" />
+          </div>
+          <div className="space-y-1 min-w-0">
+            <h2 className="font-display font-bold text-sm text-white truncate">{w3.victoryTitle}</h2>
+            <p className="text-xs text-slate-400 leading-relaxed">{w3.victorySub}</p>
+          </div>
+        </button>
 
         <button
           onClick={onOpenRewards}
-          className="text-left rounded-2xl bg-[#0E1A30] border border-white/10 hover:border-[#E5B84B]/50 p-5 flex items-start gap-4 transition-colors"
+          className="text-left rounded-2xl bg-[#0E1A30] border border-white/10 hover:border-[#E5B84B]/50 p-5 flex items-start gap-3.5 transition-colors"
         >
-          <div className="w-12 h-12 rounded-xl bg-[#060D1C] border border-white/10 flex items-center justify-center shrink-0">
-            <Award className="w-6 h-6 text-violet-300" />
+          <div className="w-11 h-11 rounded-xl bg-[#060D1C] border border-white/10 flex items-center justify-center shrink-0">
+            <Award className="w-5 h-5 text-violet-300" />
           </div>
-          <div className="space-y-1">
-            <h2 className="font-display font-bold text-base text-white flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-[#E5B84B]" />
-              {t.achievementsTitle}
+          <div className="space-y-1 min-w-0">
+            <h2 className="font-display font-bold text-sm text-white flex items-center gap-1.5 truncate">
+              <Sparkles className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
+              {t.navRewards}
             </h2>
             <p className="text-xs text-slate-400 leading-relaxed">
               <strong className="text-emerald-300 font-mono-num">

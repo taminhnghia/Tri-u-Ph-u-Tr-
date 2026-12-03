@@ -10,15 +10,18 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { BlitzGameArena } from './components/BlitzGameArena.tsx';
+import { BossBattleArena, type BossMatchResult } from './components/BossBattleArena.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { HomeDashboard } from './components/HomeDashboard.tsx';
 import { LeaderboardView } from './components/LeaderboardView.tsx';
+import { MatchHistoryModal } from './components/MatchHistoryModal.tsx';
 import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
 import { PacksOfflineView } from './components/PacksOfflineView.tsx';
 import { QuizStudioModal } from './components/QuizStudioModal.tsx';
 import { RewardsShopView } from './components/RewardsShopView.tsx';
 import { SoloGameArena } from './components/SoloGameArena.tsx';
 import { StudyNotebookModal } from './components/StudyNotebookModal.tsx';
+import { VictoryCardModal } from './components/VictoryCardModal.tsx';
 import {
   ACHIEVEMENTS,
   DAILY_CHECKIN_REWARDS,
@@ -27,6 +30,7 @@ import {
   isYesterdayUtc,
 } from './data/achievements.ts';
 import { TRANSLATIONS } from './data/i18n.ts';
+import { STUDIO_THEMES, computeSeasonLevel } from './data/progression.ts';
 import {
   ALL_QUESTIONS,
   QUESTION_PACKS_META,
@@ -53,17 +57,22 @@ import {
   hasPendingCloudSync,
   loadAppSettings,
   loadCategoryStats,
+  loadDailyQuestState,
   loadLocalProfile,
+  loadMatchHistory,
   loadOfflinePacksMap,
   loadWrongAnswers,
   markPendingCloudSync,
   recordCategoryOutcome,
+  recordMatchHistory,
   recordWrongAnswer,
   removeOfflinePack,
   removeWrongAnswer,
   saveAppSettings,
+  saveDailyQuestState,
   saveLocalProfile,
   saveOfflinePack,
+  updateDailyQuestProgress,
 } from './lib/offlineStorage.ts';
 import { soundEngine } from './lib/soundEngine.ts';
 import { voiceNarrator } from './lib/voiceNarrator.ts';
@@ -72,17 +81,23 @@ import type {
   CategoryMasteryStat,
   ClanData,
   DailyChallengePayload,
+  DailyQuestDefinition,
+  DailyQuestState,
   ItemType,
   Language,
+  MatchHistoryRecord,
+  PlayerTitleId,
   Question,
   QuestionCategory,
   QuestionPackFull,
   RewardDefinition,
+  SeasonPassTier,
+  StudioThemeId,
   UserProfileData,
   WrongAnswerRecord,
 } from './types/game.ts';
 
-type AppTab = 'home' | 'play' | 'blitz' | 'multiplayer' | 'packs' | 'leaderboard' | 'rewards';
+type AppTab = 'home' | 'play' | 'blitz' | 'boss' | 'multiplayer' | 'packs' | 'leaderboard' | 'rewards';
 type PlayMode = 'solo' | 'daily' | 'practice';
 
 export default function App() {
@@ -105,10 +120,13 @@ export default function App() {
   const [musicEnabled, setMusicEnabled] = useState<boolean>(initialSettings.musicEnabled);
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(initialSettings.hapticsEnabled);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(initialSettings.voiceEnabled);
+  const [voiceRate, setVoiceRate] = useState<number>(initialSettings.voiceRate ?? 1.05);
   const [liteMode, setLiteMode] = useState<boolean>(initialSettings.liteMode);
   const [autoStartRoyale, setAutoStartRoyale] = useState<boolean>(false);
   const [studioModalOpen, setStudioModalOpen] = useState<boolean>(false);
   const [studioEditPack, setStudioEditPack] = useState<QuestionPackFull | null>(null);
+  const [showVictoryCard, setShowVictoryCard] = useState<boolean>(false);
+  const [showHistoryModal, setShowHistoryModal] = useState<boolean>(false);
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfileData>(() => loadLocalProfile());
@@ -121,6 +139,8 @@ export default function App() {
   const [categoryStats, setCategoryStats] = useState<Record<QuestionCategory, CategoryMasteryStat>>(() =>
     loadCategoryStats()
   );
+  const [dailyQuests, setDailyQuests] = useState<DailyQuestState>(() => loadDailyQuestState());
+  const [matchHistory, setMatchHistory] = useState<MatchHistoryRecord[]>(() => loadMatchHistory());
   const [showStudyModal, setShowStudyModal] = useState(false);
   const [achievementToast, setAchievementToast] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced'>('idle');
@@ -135,9 +155,10 @@ export default function App() {
     soundEngine.setMusicEnabled(musicEnabled);
     soundEngine.setHapticsEnabled(hapticsEnabled);
     voiceNarrator.setEnabled(voiceEnabled);
+    voiceNarrator.setRate(voiceRate);
     document.documentElement.classList.toggle('lite-mode', liteMode);
-    saveAppSettings({ soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, liteMode, lang });
-  }, [soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, liteMode, lang]);
+    saveAppSettings({ soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, voiceRate, liteMode, lang });
+  }, [soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, voiceRate, liteMode, lang]);
 
   // Listen to Firebase Auth state & automatically restore/merge cloud backup
   useEffect(() => {
@@ -331,6 +352,98 @@ export default function App() {
     [persistProfile]
   );
 
+  const handleCycleVoiceRate = useCallback(() => {
+    setVoiceRate((prev) => {
+      if (prev < 1.0) return 1.05;
+      if (prev < 1.15) return 1.2;
+      return 0.9;
+    });
+  }, []);
+
+  const handleBuyOrEquipTheme = useCallback(
+    (themeId: StudioThemeId) => {
+      const cfg = STUDIO_THEMES[themeId];
+      if (!cfg) return;
+      persistProfile((prev) => {
+        const owned = (prev.unlockedThemes ?? ['classic_gold']).includes(themeId);
+        if (owned) {
+          return { ...prev, equippedTheme: themeId };
+        }
+        if (prev.goldCoins < cfg.cost) return prev;
+        return {
+          ...prev,
+          goldCoins: prev.goldCoins - cfg.cost,
+          unlockedThemes: Array.from(new Set([...(prev.unlockedThemes ?? ['classic_gold']), themeId])),
+          equippedTheme: themeId,
+        };
+      });
+    },
+    [persistProfile]
+  );
+
+  const handleEquipTitle = useCallback(
+    (titleId: PlayerTitleId) => {
+      persistProfile((prev) => ({ ...prev, equippedTitle: titleId }));
+    },
+    [persistProfile]
+  );
+
+  const handleClaimSeasonTier = useCallback(
+    (tier: SeasonPassTier) => {
+      persistProfile((prev) => {
+        const currentLv = computeSeasonLevel(prev.seasonXp ?? 0);
+        if (currentLv < tier.level) return prev;
+        if ((prev.claimedSeasonTiers ?? []).includes(tier.level)) return prev;
+        const addCount = tier.bonusItemCount ?? 0;
+        return {
+          ...prev,
+          goldCoins: prev.goldCoins + tier.goldReward,
+          itemTimeFreeze:
+            tier.bonusItem === 'timeFreeze' ? Math.min(99, prev.itemTimeFreeze + addCount) : prev.itemTimeFreeze,
+          itemSafetyShield:
+            tier.bonusItem === 'safetyShield' ? Math.min(99, prev.itemSafetyShield + addCount) : prev.itemSafetyShield,
+          itemDoublePrize:
+            tier.bonusItem === 'doublePrize' ? Math.min(99, prev.itemDoublePrize + addCount) : prev.itemDoublePrize,
+          itemExpertHint:
+            tier.bonusItem === 'expertHint' ? Math.min(99, prev.itemExpertHint + addCount) : prev.itemExpertHint,
+          claimedSeasonTiers: Array.from(new Set([...(prev.claimedSeasonTiers ?? []), tier.level])),
+        };
+      });
+      showToast(`Season Pass Lv.${tier.level}: +${tier.goldReward} Gold`);
+    },
+    [persistProfile, showToast]
+  );
+
+  const handleClaimDailyQuest = useCallback(
+    (quest: DailyQuestDefinition) => {
+      setDailyQuests((prev) => {
+        if (prev.claimedIds.includes(quest.id)) return prev;
+        if ((prev.progress[quest.id] ?? 0) < quest.target) return prev;
+        const next: DailyQuestState = {
+          ...prev,
+          claimedIds: [...prev.claimedIds, quest.id],
+        };
+        saveDailyQuestState(next);
+        return next;
+      });
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + quest.goldReward,
+        seasonXp: (prev.seasonXp ?? 0) + quest.xpReward,
+      }));
+      showToast(`${quest.title[lang]} (+${quest.goldReward} Gold, +${quest.xpReward} XP)`);
+    },
+    [lang, persistProfile, showToast]
+  );
+
+  const handleFlashcardReviewed = useCallback(() => {
+    setDailyQuests(updateDailyQuestProgress('flashcard_reviews', 1, 'add'));
+    persistProfile((prev) => ({
+      ...prev,
+      seasonXp: (prev.seasonXp ?? 0) + 10,
+    }));
+  }, [persistProfile]);
+
   const handleDailyCheckIn = useCallback(() => {
     const todayKey = getTodayUtcDateKey();
     persistProfile((prev) => {
@@ -400,6 +513,9 @@ export default function App() {
   const handleQuestionResult = useCallback(
     (question: Question, isCorrect: boolean, chosenIndex: number) => {
       setCategoryStats(recordCategoryOutcome(question.category, isCorrect));
+      if (isCorrect) {
+        setDailyQuests(updateDailyQuestProgress('correct_answers', 1, 'add'));
+      }
       if (!isCorrect) {
         setWrongAnswers(recordWrongAnswer(question, chosenIndex));
       } else if (playMode === 'practice') {
@@ -444,10 +560,13 @@ export default function App() {
       if (result.maxStreak >= 10) candidates.push('streak_master');
       if (result.mode === 'daily' && result.levelReached >= 5) candidates.push('daily_warrior');
 
+      const seasonXpEarned = Math.max(25, result.levelReached * 14 + (result.wonAll ? 120 : 0));
+
       persistProfile((prev) => {
         const updated: UserProfileData = {
           ...prev,
           goldCoins: prev.goldCoins + result.goldEarned,
+          seasonXp: (prev.seasonXp ?? 0) + seasonXpEarned,
           bestScore: Math.max(prev.bestScore, result.prizeAmount),
           highestLevel:
             result.mode === 'practice'
@@ -462,7 +581,21 @@ export default function App() {
         return awardAchievementsOnProfile(updated, candidates);
       });
 
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
       if (result.mode !== 'practice') {
+        setDailyQuests(updateDailyQuestProgress('solo_level', result.levelReached, 'max'));
+        setMatchHistory(
+          recordMatchHistory({
+            mode: result.mode === 'daily' ? 'daily' : 'solo',
+            score: result.prizeAmount,
+            goldEarned: result.goldEarned,
+            correctCount: result.levelReached,
+            totalQuestions: 15,
+            avgResponseSec: 0,
+            result: result.wonAll ? 'win' : result.levelReached >= 5 ? 'completed' : 'loss',
+            detail: `Q${result.levelReached}/15 · +${seasonXpEarned} XP`,
+          })
+        );
         const clanPts = Math.max(40, result.levelReached * 40 + (result.wonAll ? 300 : 0));
         contributeClanPoints(clanPts);
       }
@@ -481,20 +614,74 @@ export default function App() {
       const candidates: string[] = [];
       if (summary.score >= 1500) candidates.push('blitz_master');
       if (summary.maxStreak >= 10) candidates.push('streak_master');
+      const xpEarned = Math.max(30, Math.round(summary.score / 25));
 
       persistProfile((prev) => {
         const updated: UserProfileData = {
           ...prev,
           goldCoins: prev.goldCoins + summary.goldEarned,
+          seasonXp: (prev.seasonXp ?? 0) + xpEarned,
           blitzBestScore: Math.max(prev.blitzBestScore, summary.score),
           gamesPlayed: prev.gamesPlayed + 1,
         };
         return awardAchievementsOnProfile(updated, candidates);
       });
 
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setDailyQuests(updateDailyQuestProgress('blitz_score', summary.score, 'max'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'blitz',
+          score: summary.score,
+          goldEarned: summary.goldEarned,
+          correctCount: summary.answered,
+          totalQuestions: Math.max(summary.answered, 1),
+          avgResponseSec: summary.answered > 0 ? Number((60 / summary.answered).toFixed(1)) : 0,
+          result: summary.score >= 1000 ? 'win' : 'completed',
+          detail: `Max Streak ${summary.maxStreak} · +${xpEarned} XP`,
+        })
+      );
+
       contributeClanPoints(Math.max(40, Math.round(summary.score / 5)));
     },
     [persistProfile, awardAchievementsOnProfile, contributeClanPoints]
+  );
+
+  const handleCompleteBossMatch = useCallback(
+    (result: BossMatchResult) => {
+      persistProfile((prev) => {
+        const nextBosses = result.won
+          ? Array.from(new Set([...(prev.defeatedBosses ?? []), result.boss.id]))
+          : (prev.defeatedBosses ?? []);
+        return {
+          ...prev,
+          goldCoins: prev.goldCoins + result.goldEarned,
+          seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+          gamesPlayed: prev.gamesPlayed + 1,
+          totalWins: result.won ? prev.totalWins + 1 : prev.totalWins,
+          defeatedBosses: nextBosses,
+        };
+      });
+
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      if (result.won) {
+        setDailyQuests(updateDailyQuestProgress('boss_wins', 1, 'add'));
+      }
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'boss',
+          score: result.playerScore,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: result.totalRounds,
+          avgResponseSec: result.avgResponseSec,
+          result: result.won ? 'win' : 'loss',
+          detail: `${result.boss.name[lang]} (${result.playerScore} vs ${result.bossScore})`,
+        })
+      );
+      contributeClanPoints(result.won ? 280 : 90);
+    },
+    [lang, persistProfile, contributeClanPoints]
   );
 
   const handleStartInstantRoyale = useCallback(() => {
@@ -508,6 +695,7 @@ export default function App() {
       const candidates: string[] = [];
       if (won) candidates.push('pvp_gladiator');
       if (won && isRoyale) candidates.push('royale_survivor');
+      const xpEarned = won ? (isRoyale ? 140 : 110) : 55;
 
       persistProfile((prev) => {
         const ratingDelta = isRanked ? (won ? 28 : -14) : won ? 10 : 0;
@@ -515,6 +703,7 @@ export default function App() {
         const updated: UserProfileData = {
           ...prev,
           goldCoins: prev.goldCoins + goldEarned,
+          seasonXp: (prev.seasonXp ?? 0) + xpEarned,
           bestScore: Math.max(prev.bestScore, scoreEarned),
           gamesPlayed: prev.gamesPlayed + 1,
           totalWins: won ? prev.totalWins + 1 : prev.totalWins,
@@ -523,6 +712,20 @@ export default function App() {
         };
         return candidates.length > 0 ? awardAchievementsOnProfile(updated, candidates) : updated;
       });
+
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: isRoyale ? 'royale' : 'pvp',
+          score: scoreEarned,
+          goldEarned,
+          correctCount: won ? 8 : 5,
+          totalQuestions: 10,
+          avgResponseSec: 0,
+          result: won ? 'win' : 'loss',
+          detail: `${isRoyale ? 'Battle Royale' : isRanked ? 'Ranked 1v1' : 'Arena Room'} · +${xpEarned} XP`,
+        })
+      );
 
       contributeClanPoints(won ? 350 : 120);
     },
@@ -782,9 +985,14 @@ export default function App() {
     { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" /> },
   ];
 
+  const activeTheme = STUDIO_THEMES[profile.equippedTheme ?? 'classic_gold'] ?? STUDIO_THEMES.classic_gold;
+
   return (
     <ErrorBoundary>
-      <div className="min-h-screen bg-[#060D1C] text-slate-100 flex flex-col pb-16 lg:pb-0">
+      <div
+        className="min-h-screen text-slate-100 flex flex-col pb-16 lg:pb-0 transition-colors duration-300"
+        style={{ background: activeTheme.rootBackdropStyle }}
+      >
         {/* Strict 3-Zone Top Bar Contract: [Brand Wordmark] — [5 Nav Links] — [1 Primary Action] */}
         <header className="sticky top-0 z-30 h-14 sm:h-16 bg-[#060D1C]/92 backdrop-blur-md border-b border-white/10">
           <div className="mx-auto max-w-6xl h-full px-4 flex items-center justify-between gap-8">
@@ -842,25 +1050,36 @@ export default function App() {
               musicEnabled={musicEnabled}
               hapticsEnabled={hapticsEnabled}
               voiceEnabled={voiceEnabled}
+              voiceRate={voiceRate}
               liteMode={liteMode}
               offlineQuestionCount={offlineQuestionCount}
               wrongAnswersCount={wrongAnswers.length}
+              matchHistoryCount={matchHistory.length}
+              dailyQuests={dailyQuests}
               syncStatus={syncStatus}
               onSelectCategory={setSelectedCategory}
               onStartSolo={() => handleStartSoloRun('all')}
               onStartDaily={() => void handleStartDailyChallenge()}
               onStartBlitz={handleStartBlitz}
+              onStartBoss={() => {
+                soundEngine.playClick();
+                setActiveTab('boss');
+              }}
               onStartInstantRoyale={handleStartInstantRoyale}
               onDailyCheckIn={handleDailyCheckIn}
+              onClaimDailyQuest={handleClaimDailyQuest}
               onOpenMultiplayer={() => setActiveTab('multiplayer')}
               onOpenPacks={() => setActiveTab('packs')}
               onOpenRewards={() => setActiveTab('rewards')}
               onOpenStudyNotebook={() => setShowStudyModal(true)}
+              onOpenMatchHistory={() => setShowHistoryModal(true)}
+              onOpenVictoryCard={() => setShowVictoryCard(true)}
               onChangeLang={handleChangeLang}
               onToggleSound={() => setSoundEnabled((prev) => !prev)}
               onToggleMusic={() => setMusicEnabled((prev) => !prev)}
               onToggleHaptics={() => setHapticsEnabled((prev) => !prev)}
               onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onCycleVoiceRate={handleCycleVoiceRate}
               onToggleLiteMode={() => setLiteMode((prev) => !prev)}
               onSignIn={() => void handleSignIn()}
               onSignOut={() => void handleSignOut()}
@@ -916,6 +1135,24 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'boss' && (
+            <BossBattleArena
+              lang={lang}
+              profile={profile}
+              isOnline={isOnline}
+              voiceEnabled={voiceEnabled}
+              onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onExit={() => {
+                voiceNarrator.stop();
+                soundEngine.stopTensionMusic();
+                setActiveTab('home');
+              }}
+              onOpenVictoryCard={() => setShowVictoryCard(true)}
+              onRecordAnswerOutcome={(q, chosen, ok) => handleQuestionResult(q, ok, chosen)}
+              onCompleteBossMatch={handleCompleteBossMatch}
+            />
+          )}
+
           {activeTab === 'multiplayer' && (
             <MultiplayerLobby
               lang={lang}
@@ -928,6 +1165,7 @@ export default function App() {
               onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
               onConsumeItem={handleConsumeItem}
               onMatchReward={handleMultiplayerReward}
+              onOpenVictoryCard={() => setShowVictoryCard(true)}
             />
           )}
 
@@ -976,20 +1214,49 @@ export default function App() {
               onClaimReward={handleClaimReward}
               onBuyItem={handleBuyItem}
               onEquipFrame={handleEquipFrame}
+              onBuyOrEquipTheme={handleBuyOrEquipTheme}
+              onEquipTitle={handleEquipTitle}
+              onClaimSeasonTier={handleClaimSeasonTier}
             />
           )}
         </main>
 
-        {/* Study Notebook & 8-Axis Radar Analytics Modal */}
+        {/* Study Notebook, Flashcard SRS & 8-Axis Radar Analytics Modal */}
         {showStudyModal && (
           <StudyNotebookModal
             lang={lang}
             isOnline={isOnline}
             wrongAnswers={wrongAnswers}
+            offlinePacks={offlinePacks}
             categoryStats={categoryStats}
             onClose={() => setShowStudyModal(false)}
             onPracticeMistakes={handleStartPracticeMistakes}
             onClearMistake={handleClearMistake}
+            onFlashcardReviewed={handleFlashcardReviewed}
+          />
+        )}
+
+        {/* Match History & Career Analytics Modal */}
+        {showHistoryModal && (
+          <MatchHistoryModal
+            lang={lang}
+            history={matchHistory}
+            categoryStats={categoryStats}
+            onClose={() => setShowHistoryModal(false)}
+            onOpenVictoryCard={() => {
+              setShowHistoryModal(false);
+              setShowVictoryCard(true);
+            }}
+          />
+        )}
+
+        {/* Shareable Victory Card PNG Modal */}
+        {showVictoryCard && (
+          <VictoryCardModal
+            lang={lang}
+            profile={profile}
+            categoryStats={categoryStats}
+            onClose={() => setShowVictoryCard(false)}
           />
         )}
 

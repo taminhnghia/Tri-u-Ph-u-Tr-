@@ -3,8 +3,10 @@ import {
   Award,
   Check,
   Coins,
+  Crown,
   Lightbulb,
   Lock,
+  Palette,
   Shield,
   Snowflake,
   Sparkles,
@@ -12,13 +14,24 @@ import {
 } from 'lucide-react';
 import { ACHIEVEMENTS, AVATAR_FRAMES, getUnlockedFrames } from '../data/achievements.ts';
 import { TRANSLATIONS } from '../data/i18n.ts';
+import {
+  PLAYER_TITLES,
+  SEASON_PASS_TIERS,
+  STUDIO_THEMES,
+  XP_PER_SEASON_LEVEL,
+  computeSeasonLevel,
+  getUnlockedTitles,
+} from '../data/progression.ts';
 import { EXCLUSIVE_REWARDS, ITEM_SHOP_CATALOG } from '../data/questions.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import type {
   AvatarFrameId,
   ItemType,
   Language,
+  PlayerTitleId,
   RewardDefinition,
+  SeasonPassTier,
+  StudioThemeId,
   UserProfileData,
 } from '../types/game.ts';
 
@@ -28,7 +41,85 @@ interface RewardsShopViewProps {
   onClaimReward: (reward: RewardDefinition) => Promise<void>;
   onBuyItem: (item: ItemType, cost: number) => void;
   onEquipFrame: (frame: AvatarFrameId) => void;
+  onBuyOrEquipTheme: (themeId: StudioThemeId) => void;
+  onEquipTitle: (titleId: PlayerTitleId) => void;
+  onClaimSeasonTier: (tier: SeasonPassTier) => void;
 }
+
+const LABELS: Record<
+  Language,
+  {
+    tabShopPass: string;
+    tabAwards: string;
+    seasonPassTitle: string;
+    seasonLevelLabel: string;
+    themesTitle: string;
+    themesSub: string;
+    titlesTitle: string;
+    titlesSub: string;
+    equipBtn: string;
+    unlockBtn: string;
+    claimTier: string;
+    xpUnit: string;
+  }
+> = {
+  vi: {
+    tabShopPass: 'Mùa giải & Tùy biến',
+    tabAwards: 'Thành tựu & Quà độc quyền',
+    seasonPassTitle: 'Season Pass Mùa Giải (15 Cấp)',
+    seasonLevelLabel: 'Cấp mùa giải',
+    themesTitle: 'Chủ Đề Ánh Sáng Trường Quay',
+    themesSub: 'Thay đổi không khí ánh sáng sân khấu và Thẻ Chiến Tích của bạn.',
+    titlesTitle: 'Danh Hiệu Cá Nhân',
+    titlesSub: 'Hiển thị nổi bật dưới tên trên Bảng Xếp Hạng và Phòng Đấu.',
+    equipBtn: 'Trang bị',
+    unlockBtn: 'Mở khóa',
+    claimTier: 'Nhận mốc',
+    xpUnit: 'XP',
+  },
+  en: {
+    tabShopPass: 'Season Pass & Armory',
+    tabAwards: 'Achievements & Exclusives',
+    seasonPassTitle: 'Season Pass Track (15 Tiers)',
+    seasonLevelLabel: 'Season Level',
+    themesTitle: 'Studio Lighting Themes',
+    themesSub: 'Customize your live arena lighting and Shareable Victory Card palette.',
+    titlesTitle: 'Player Titles',
+    titlesSub: 'Displayed beneath your name on Leaderboards and Multiplayer rooms.',
+    equipBtn: 'Equip',
+    unlockBtn: 'Unlock',
+    claimTier: 'Claim',
+    xpUnit: 'XP',
+  },
+  ja: {
+    tabShopPass: 'シーズンパス＆ショップ',
+    tabAwards: '実績＆限定報酬',
+    seasonPassTitle: 'シーズンパス（全15ティア）',
+    seasonLevelLabel: 'シーズンLv',
+    themesTitle: 'スタジオ照明テーマ',
+    themesSub: 'スタジオの雰囲気と戦績カードのデザインを切り替えられます。',
+    titlesTitle: 'プレイヤー称号',
+    titlesSub: 'ランキングや対戦ルームで名前の下に表示されます。',
+    equipBtn: '装備',
+    unlockBtn: '解放',
+    claimTier: '受取',
+    xpUnit: 'XP',
+  },
+  es: {
+    tabShopPass: 'Pase y Tienda',
+    tabAwards: 'Logros y Exclusivos',
+    seasonPassTitle: 'Pase de Temporada (15 Niveles)',
+    seasonLevelLabel: 'Nivel Temporada',
+    themesTitle: 'Temas de Plató',
+    themesSub: 'Personaliza la iluminación de la arena y tu Tarjeta de Victoria.',
+    titlesTitle: 'Títulos Personales',
+    titlesSub: 'Se muestran junto a tu nombre en el Ranking y salas multijugador.',
+    equipBtn: 'Equipar',
+    unlockBtn: 'Desbloquear',
+    claimTier: 'Reclamar',
+    xpUnit: 'XP',
+  },
+};
 
 export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
   lang,
@@ -36,10 +127,24 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
   onClaimReward,
   onBuyItem,
   onEquipFrame,
+  onBuyOrEquipTheme,
+  onEquipTitle,
+  onClaimSeasonTier,
 }) => {
   const t = TRANSLATIONS[lang];
+  const l = LABELS[lang];
+  const [activeTab, setActiveTab] = useState<'shop' | 'awards'>('shop');
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const unlockedFrames = getUnlockedFrames(profile.achievements);
+  const unlockedTitles = getUnlockedTitles(profile);
+
+  const seasonXp = profile.seasonXp ?? 0;
+  const seasonLevel = computeSeasonLevel(seasonXp);
+  const currentLevelBaseXp = (seasonLevel - 1) * XP_PER_SEASON_LEVEL;
+  const levelProgressPct =
+    seasonLevel >= 15
+      ? 100
+      : Math.min(100, Math.round(((seasonXp - currentLevelBaseXp) / XP_PER_SEASON_LEVEL) * 100));
 
   const itemMeta: Record<
     ItemType,
@@ -82,7 +187,7 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8 space-y-10">
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8 space-y-8">
       {/* Header & Gold Balance */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-white/10">
         <div className="space-y-2">
@@ -92,272 +197,526 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
           <p className="text-sm text-slate-400 max-w-2xl">{t.rewardsSubtitle}</p>
         </div>
 
-        <div className="inline-flex items-center gap-2.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/35 px-4 py-2.5 shrink-0">
-          <Coins className="w-5 h-5 text-[#E5B84B]" />
-          <span className="font-mono-num text-lg font-bold text-[#F2C964]">
-            {profile.goldCoins.toLocaleString()}
-          </span>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="inline-flex items-center p-1 rounded-xl bg-[#0E1A30] border border-white/10">
+            <button
+              onClick={() => setActiveTab('shop')}
+              className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                activeTab === 'shop'
+                  ? 'bg-[#E5B84B] text-[#060D1C]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {l.tabShopPass}
+            </button>
+            <button
+              onClick={() => setActiveTab('awards')}
+              className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                activeTab === 'awards'
+                  ? 'bg-[#E5B84B] text-[#060D1C]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {l.tabAwards}
+            </button>
+          </div>
+
+          <div className="inline-flex items-center gap-2.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/35 px-4 py-2.5">
+            <Coins className="w-5 h-5 text-[#E5B84B]" />
+            <span className="font-mono-num text-lg font-bold text-[#F2C964]">
+              {profile.goldCoins.toLocaleString()}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Prestige Avatar Frames Selector */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display font-bold text-xl text-white">{t.framesTitle}</h2>
-          <span className="font-mono-num text-xs text-slate-400">
-            {unlockedFrames.length}/{Object.keys(AVATAR_FRAMES).length} {t.unlockedLabel}
-          </span>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {(Object.keys(AVATAR_FRAMES) as AvatarFrameId[]).map((frameId) => {
-            const frame = AVATAR_FRAMES[frameId];
-            const isUnlocked = unlockedFrames.includes(frameId);
-            const isEquipped = profile.equippedFrame === frameId;
-            return (
-              <div
-                key={frameId}
-                className={`rounded-2xl border p-4 flex flex-col items-center text-center gap-3 ${
-                  isEquipped
-                    ? 'bg-[#132340] border-[#E5B84B]/60'
-                    : 'bg-[#0E1A30] border-white/10'
-                }`}
-              >
-                <div
-                  className={`w-12 h-12 rounded-full bg-[#060D1C] flex items-center justify-center text-sm font-bold overflow-hidden ${frame.ringClass} ${frame.nameColorClass}`}
-                >
-                  {profile.photoUrl ? (
-                    <img
-                      src={profile.photoUrl}
-                      alt={profile.displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    profile.displayName.slice(0, 1).toUpperCase()
-                  )}
-                </div>
-                <div className={`text-xs font-semibold ${frame.nameColorClass}`}>
-                  {frame.label[lang]}
-                </div>
-                {isEquipped ? (
-                  <span className="text-[11px] font-semibold text-emerald-400 inline-flex items-center gap-1">
-                    <Check className="w-3.5 h-3.5" />
-                    {t.equippedLabel}
+      {activeTab === 'shop' ? (
+        <div className="space-y-10">
+          {/* Season Pass 15-Tier Track */}
+          <section className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="font-display font-bold text-xl text-white flex items-center gap-2">
+                  <Crown className="w-5 h-5 text-[#E5B84B]" />
+                  {l.seasonPassTitle}
+                </h2>
+                <div className="text-xs text-slate-400">
+                  {l.seasonLevelLabel}{' '}
+                  <strong className="font-mono-num text-[#F2C964]">{seasonLevel}/15</strong> ·{' '}
+                  <span className="font-mono-num text-slate-300">
+                    {seasonXp.toLocaleString()} {l.xpUnit}
                   </span>
-                ) : isUnlocked ? (
-                  <button
-                    onClick={() => {
-                      soundEngine.playClick();
-                      onEquipFrame(frameId);
-                    }}
-                    className="w-full min-h-[34px] rounded-lg bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors"
-                  >
-                    {t.equipFrame}
-                  </button>
-                ) : (
-                  <span className="text-[11px] text-slate-500 inline-flex items-center gap-1">
-                    <Lock className="w-3 h-3" />
-                    {t.locked}
-                  </span>
-                )}
+                </div>
               </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Achievements Grid */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="font-display font-bold text-xl text-white">{t.achievementsTitle}</h2>
-            <p className="text-xs sm:text-sm text-slate-400 mt-1">{t.achievementsSubtitle}</p>
-          </div>
-          <span className="font-mono-num text-xs text-[#F2C964] font-semibold">
-            {profile.achievements.length}/{ACHIEVEMENTS.length}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {ACHIEVEMENTS.map((ach) => {
-            const done = profile.achievements.includes(ach.id);
-            const linkedFrame = ach.frameReward ? AVATAR_FRAMES[ach.frameReward] : null;
-            return (
-              <div
-                key={ach.id}
-                className={`rounded-2xl border p-4 sm:p-5 flex items-start justify-between gap-4 ${
-                  done
-                    ? 'bg-[#11223D] border-emerald-500/35'
-                    : 'bg-[#0E1A30] border-white/10 opacity-85'
-                }`}
-              >
-                <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-full sm:w-64 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
+                  <span>Lv.{seasonLevel}</span>
+                  <span>{seasonLevel >= 15 ? 'MAX' : `${levelProgressPct}%`}</span>
+                </div>
+                <div className="h-2 rounded-full bg-[#060D1C] overflow-hidden">
                   <div
-                    className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
-                      done
-                        ? 'bg-emerald-950/60 border-emerald-400/40 text-emerald-300'
-                        : 'bg-[#060D1C] border-white/10 text-slate-500'
+                    className="h-full bg-[#E5B84B] transition-all duration-300"
+                    style={{ width: `${levelProgressPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {SEASON_PASS_TIERS.map((tier) => {
+                const reached = seasonXp >= tier.xpRequired;
+                const claimed = (profile.claimedSeasonTiers ?? []).includes(tier.level);
+                return (
+                  <div
+                    key={tier.level}
+                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 ${
+                      claimed
+                        ? 'bg-[#060D1C]/80 border-emerald-500/35'
+                        : reached
+                          ? 'bg-[#132340] border-[#E5B84B]/60'
+                          : 'bg-[#060D1C]/50 border-white/8 opacity-80'
                     }`}
                   >
-                    <Award className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-display font-bold text-sm sm:text-base text-white">
-                        {ach.title[lang]}
-                      </h3>
-                      <span className="font-mono-num text-xs text-[#F2C964]">
-                        +{ach.goldReward} Gold
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      {ach.description[lang]}
-                    </p>
-                    {linkedFrame && (
-                      <div className={`text-[11px] font-medium ${linkedFrame.nameColorClass}`}>
-                        {t.framesTitle}: {linkedFrame.label[lang]}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-mono-num">
+                        <span className="font-bold text-[#F2C964]">Lv.{tier.level}</span>
+                        <span className="text-slate-400">{tier.xpRequired} XP</span>
                       </div>
-                    )}
-                  </div>
-                </div>
-                <span
-                  className={`text-xs font-semibold shrink-0 inline-flex items-center gap-1 ${
-                    done ? 'text-emerald-400' : 'text-slate-500'
-                  }`}
-                >
-                  {done ? <Check className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
-                  {done ? t.unlockedLabel : t.locked}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                      <div className="text-xs font-semibold text-white leading-snug">
+                        {tier.label[lang]}
+                      </div>
+                      <div className="text-[11px] text-slate-300 font-mono-num">
+                        +{tier.goldReward} Gold
+                        {tier.bonusItem ? ` · +${tier.bonusItemCount ?? 1} Item` : ''}
+                        {tier.titleReward ? ` · ${PLAYER_TITLES[tier.titleReward].label[lang]}` : ''}
+                      </div>
+                    </div>
 
-      {/* Exclusive Top-Player Rewards */}
-      <section className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {EXCLUSIVE_REWARDS.map((reward) => {
-            const isClaimed = profile.unlockedRewards.includes(reward.id);
-            const meetsLevel = profile.highestLevel >= reward.minLevel;
-            const meetsScore = profile.bestScore >= reward.minScore;
-            const isUnlocked = meetsLevel || meetsScore;
-
-            return (
-              <div
-                key={reward.id}
-                className={`rounded-2xl border p-5 flex flex-col justify-between gap-5 ${
-                  isClaimed
-                    ? 'bg-[#0E1A30] border-emerald-500/35'
-                    : isUnlocked
-                      ? 'bg-[#132340] border-[#E5B84B]/50'
-                      : 'bg-[#0E1A30] border-white/10'
-                }`}
-              >
-                <div className="flex items-start gap-4">
-                  <div className="w-20 h-20 rounded-xl bg-[#060D1C] border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
-                    {reward.image ? (
-                      <img
-                        src={reward.image}
-                        alt={reward.title[lang]}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Trophy className="w-8 h-8 text-[#E5B84B]" />
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="text-xs text-slate-400">
-                      {reward.tierLabel[lang]} ·{' '}
-                      <span className="font-mono-num text-[#F2C964]">
-                        +{reward.goldBonus.toLocaleString()} Gold
+                    {claimed ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                        <Check className="w-3.5 h-3.5" />
+                        {t.claimed}
                       </span>
+                    ) : reached ? (
+                      <button
+                        onClick={() => {
+                          soundEngine.playMilestone();
+                          onClaimSeasonTier(tier);
+                        }}
+                        className="w-full min-h-[34px] rounded-lg bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors"
+                      >
+                        {l.claimTier}
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                        <Lock className="w-3 h-3" />
+                        {t.locked}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Studio Lighting Themes */}
+          <section className="space-y-4">
+            <div>
+              <h2 className="font-display font-bold text-xl text-white flex items-center gap-2">
+                <Palette className="w-5 h-5 text-[#E5B84B]" />
+                {l.themesTitle}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-400 mt-1">{l.themesSub}</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {(Object.keys(STUDIO_THEMES) as StudioThemeId[]).map((themeId) => {
+                const theme = STUDIO_THEMES[themeId];
+                const isUnlocked =
+                  theme.cost === 0 || (profile.unlockedThemes ?? ['classic_gold']).includes(themeId);
+                const isEquipped = (profile.equippedTheme ?? 'classic_gold') === themeId;
+                const canAfford = profile.goldCoins >= theme.cost;
+
+                return (
+                  <div
+                    key={themeId}
+                    className={`rounded-2xl border p-4 flex flex-col justify-between gap-4 ${
+                      isEquipped
+                        ? 'bg-[#132340] border-[#E5B84B]/60'
+                        : 'bg-[#0E1A30] border-white/10'
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div
+                        className="h-20 rounded-xl border border-white/10 flex items-end p-3"
+                        style={{ background: theme.previewGradient }}
+                      >
+                        <span
+                          className="text-xs font-mono-num font-bold"
+                          style={{ color: theme.accentHex }}
+                        >
+                          {theme.title[lang]}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {theme.description[lang]}
+                      </p>
                     </div>
-                    <h2 className="font-display font-bold text-lg text-white">
-                      {reward.title[lang]}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                      {reward.description[lang]}
-                    </p>
-                  </div>
-                </div>
 
-                <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/8">
-                  <div className="text-xs text-slate-400 font-mono-num">
-                    {t.requirementLabel}: {t.questionLabel} {reward.minLevel}/15 (
-                    {Math.min(profile.highestLevel, reward.minLevel)}/{reward.minLevel})
+                    {isEquipped ? (
+                      <div className="min-h-[40px] flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-400">
+                        <Check className="w-4 h-4" />
+                        {t.equippedLabel}
+                      </div>
+                    ) : isUnlocked ? (
+                      <button
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onBuyOrEquipTheme(themeId);
+                        }}
+                        className="w-full min-h-[40px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors"
+                      >
+                        {l.equipBtn}
+                      </button>
+                    ) : (
+                      <button
+                        disabled={!canAfford}
+                        onClick={() => {
+                          soundEngine.playItemUse();
+                          onBuyOrEquipTheme(themeId);
+                        }}
+                        className="w-full min-h-[40px] rounded-xl border border-[#E5B84B]/50 bg-[#060D1C] text-[#F2C964] font-semibold text-xs hover:bg-[#E5B84B] hover:text-[#060D1C] disabled:opacity-35 disabled:cursor-not-allowed transition-colors font-mono-num"
+                      >
+                        {l.unlockBtn} · {theme.cost} Gold
+                      </button>
+                    )}
                   </div>
+                );
+              })}
+            </div>
+          </section>
 
-                  {isClaimed ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                      <Check className="w-4 h-4" />
-                      {t.claimed}
-                    </span>
-                  ) : isUnlocked ? (
+          {/* Support Items Armory Shop */}
+          <section className="space-y-4">
+            <h2 className="font-display font-bold text-xl text-white">{t.shopTitle}</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {ITEM_SHOP_CATALOG.map((entry) => {
+                const info = itemMeta[entry.type];
+                const canAfford = profile.goldCoins >= entry.cost;
+                return (
+                  <div
+                    key={entry.type}
+                    className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 flex flex-col justify-between gap-5"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="w-10 h-10 rounded-xl bg-[#060D1C] border border-white/10 flex items-center justify-center">
+                          {info.icon}
+                        </div>
+                        <span className="font-mono-num text-xs text-slate-400">
+                          {t.owned}: <strong className="text-white">{info.owned}</strong>
+                        </span>
+                      </div>
+                      <div>
+                        <h3 className="font-display font-bold text-base text-white">
+                          {info.label}
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-400 leading-relaxed">{info.desc}</p>
+                      </div>
+                    </div>
+
                     <button
-                      disabled={claimingId === reward.id}
-                      onClick={() => void handleClaim(reward)}
-                      className="min-h-[42px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors whitespace-nowrap"
+                      disabled={!canAfford}
+                      onClick={() => {
+                        soundEngine.playItemUse();
+                        onBuyItem(entry.type, entry.cost);
+                      }}
+                      className="w-full min-h-[44px] rounded-xl border border-[#E5B84B]/50 bg-[#060D1C] text-[#F2C964] font-semibold text-xs hover:bg-[#E5B84B] hover:text-[#060D1C] disabled:opacity-35 disabled:cursor-not-allowed transition-colors font-mono-num"
                     >
-                      {claimingId === reward.id ? '...' : t.claimReward}
+                      {canAfford
+                        ? `${t.buyItem} · ${entry.cost}`
+                        : `${t.notEnoughGold} (${entry.cost})`}
                     </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                      <Lock className="w-3.5 h-3.5" />
-                      {t.locked}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
 
-      {/* Support Items Armory Shop */}
-      <section className="space-y-4">
-        <h2 className="font-display font-bold text-xl text-white">{t.shopTitle}</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {ITEM_SHOP_CATALOG.map((entry) => {
-            const info = itemMeta[entry.type];
-            const canAfford = profile.goldCoins >= entry.cost;
-            return (
-              <div
-                key={entry.type}
-                className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 flex flex-col justify-between gap-5"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-[#060D1C] border border-white/10 flex items-center justify-center">
-                      {info.icon}
+          {/* Player Titles & Prestige Avatar Frames */}
+          <section className="space-y-4">
+            <div>
+              <h2 className="font-display font-bold text-xl text-white">{l.titlesTitle}</h2>
+              <p className="text-xs sm:text-sm text-slate-400 mt-1">{l.titlesSub}</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {(Object.keys(PLAYER_TITLES) as PlayerTitleId[]).map((titleId) => {
+                const cfg = PLAYER_TITLES[titleId];
+                const isUnlocked = unlockedTitles.includes(titleId);
+                const isEquipped = (profile.equippedTitle ?? 'none') === titleId;
+                return (
+                  <div
+                    key={titleId}
+                    className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
+                      isEquipped
+                        ? 'bg-[#132340] border-[#E5B84B]/60'
+                        : 'bg-[#0E1A30] border-white/10'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className={`text-sm font-bold ${cfg.colorClass}`}>
+                        {cfg.label[lang]}
+                      </div>
+                      <div className="text-xs text-slate-400">{cfg.unlockHint[lang]}</div>
                     </div>
-                    <span className="font-mono-num text-xs text-slate-400">
-                      {t.owned}: <strong className="text-white">{info.owned}</strong>
+                    {isEquipped ? (
+                      <span className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" />
+                        {t.equippedLabel}
+                      </span>
+                    ) : isUnlocked ? (
+                      <button
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onEquipTitle(titleId);
+                        }}
+                        className="w-full min-h-[36px] rounded-lg bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors"
+                      >
+                        {l.equipBtn}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-slate-500 inline-flex items-center gap-1">
+                        <Lock className="w-3 h-3" />
+                        {t.locked}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display font-bold text-xl text-white">{t.framesTitle}</h2>
+              <span className="font-mono-num text-xs text-slate-400">
+                {unlockedFrames.length}/{Object.keys(AVATAR_FRAMES).length} {t.unlockedLabel}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {(Object.keys(AVATAR_FRAMES) as AvatarFrameId[]).map((frameId) => {
+                const frame = AVATAR_FRAMES[frameId];
+                const isUnlocked = unlockedFrames.includes(frameId);
+                const isEquipped = profile.equippedFrame === frameId;
+                return (
+                  <div
+                    key={frameId}
+                    className={`rounded-2xl border p-4 flex flex-col items-center text-center gap-3 ${
+                      isEquipped
+                        ? 'bg-[#132340] border-[#E5B84B]/60'
+                        : 'bg-[#0E1A30] border-white/10'
+                    }`}
+                  >
+                    <div
+                      className={`w-12 h-12 rounded-full bg-[#060D1C] flex items-center justify-center text-sm font-bold overflow-hidden ${frame.ringClass} ${frame.nameColorClass}`}
+                    >
+                      {profile.photoUrl ? (
+                        <img
+                          src={profile.photoUrl}
+                          alt={profile.displayName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        profile.displayName.slice(0, 1).toUpperCase()
+                      )}
+                    </div>
+                    <div className={`text-xs font-semibold ${frame.nameColorClass}`}>
+                      {frame.label[lang]}
+                    </div>
+                    {isEquipped ? (
+                      <span className="text-[11px] font-semibold text-emerald-400 inline-flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" />
+                        {t.equippedLabel}
+                      </span>
+                    ) : isUnlocked ? (
+                      <button
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onEquipFrame(frameId);
+                        }}
+                        className="w-full min-h-[34px] rounded-lg bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors"
+                      >
+                        {t.equipFrame}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-500 inline-flex items-center gap-1">
+                        <Lock className="w-3 h-3" />
+                        {t.locked}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      ) : (
+        <div className="space-y-10">
+          {/* Achievements Grid */}
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="font-display font-bold text-xl text-white">
+                  {t.achievementsTitle}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-400 mt-1">
+                  {t.achievementsSubtitle}
+                </p>
+              </div>
+              <span className="font-mono-num text-xs text-[#F2C964] font-semibold">
+                {profile.achievements.length}/{ACHIEVEMENTS.length}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {ACHIEVEMENTS.map((ach) => {
+                const done = profile.achievements.includes(ach.id);
+                const linkedFrame = ach.frameReward ? AVATAR_FRAMES[ach.frameReward] : null;
+                return (
+                  <div
+                    key={ach.id}
+                    className={`rounded-2xl border p-4 sm:p-5 flex items-start justify-between gap-4 ${
+                      done
+                        ? 'bg-[#11223D] border-emerald-500/35'
+                        : 'bg-[#0E1A30] border-white/10 opacity-85'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div
+                        className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
+                          done
+                            ? 'bg-emerald-950/60 border-emerald-400/40 text-emerald-300'
+                            : 'bg-[#060D1C] border-white/10 text-slate-500'
+                        }`}
+                      >
+                        <Award className="w-5 h-5" />
+                      </div>
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-display font-bold text-sm sm:text-base text-white">
+                            {ach.title[lang]}
+                          </h3>
+                          <span className="font-mono-num text-xs text-[#F2C964]">
+                            +{ach.goldReward} Gold
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          {ach.description[lang]}
+                        </p>
+                        {linkedFrame && (
+                          <div className={`text-[11px] font-medium ${linkedFrame.nameColorClass}`}>
+                            {t.framesTitle}: {linkedFrame.label[lang]}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-semibold shrink-0 inline-flex items-center gap-1 ${
+                        done ? 'text-emerald-400' : 'text-slate-500'
+                      }`}
+                    >
+                      {done ? <Check className="w-4 h-4" /> : <Lock className="w-3.5 h-3.5" />}
+                      {done ? t.unlockedLabel : t.locked}
                     </span>
                   </div>
-                  <div>
-                    <h3 className="font-display font-bold text-base text-white">{info.label}</h3>
-                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">{info.desc}</p>
-                  </div>
-                </div>
+                );
+              })}
+            </div>
+          </section>
 
-                <button
-                  disabled={!canAfford}
-                  onClick={() => {
-                    soundEngine.playItemUse();
-                    onBuyItem(entry.type, entry.cost);
-                  }}
-                  className="w-full min-h-[44px] rounded-xl border border-[#E5B84B]/50 bg-[#060D1C] text-[#F2C964] font-semibold text-xs hover:bg-[#E5B84B] hover:text-[#060D1C] disabled:opacity-35 disabled:cursor-not-allowed transition-colors font-mono-num"
-                >
-                  {canAfford ? `${t.buyItem} · ${entry.cost}` : `${t.notEnoughGold} (${entry.cost})`}
-                </button>
-              </div>
-            );
-          })}
+          {/* Exclusive Top-Player Rewards */}
+          <section className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {EXCLUSIVE_REWARDS.map((reward) => {
+                const isClaimed = profile.unlockedRewards.includes(reward.id);
+                const meetsLevel = profile.highestLevel >= reward.minLevel;
+                const meetsScore = profile.bestScore >= reward.minScore;
+                const isUnlocked = meetsLevel || meetsScore;
+
+                return (
+                  <div
+                    key={reward.id}
+                    className={`rounded-2xl border p-5 flex flex-col justify-between gap-5 ${
+                      isClaimed
+                        ? 'bg-[#0E1A30] border-emerald-500/35'
+                        : isUnlocked
+                          ? 'bg-[#132340] border-[#E5B84B]/50'
+                          : 'bg-[#0E1A30] border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-start gap-4">
+                      <div className="w-20 h-20 rounded-xl bg-[#060D1C] border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
+                        {reward.image ? (
+                          <img
+                            src={reward.image}
+                            alt={reward.title[lang]}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Trophy className="w-8 h-8 text-[#E5B84B]" />
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="text-xs text-slate-400">
+                          {reward.tierLabel[lang]} ·{' '}
+                          <span className="font-mono-num text-[#F2C964]">
+                            +{reward.goldBonus.toLocaleString()} Gold
+                          </span>
+                        </div>
+                        <h2 className="font-display font-bold text-lg text-white">
+                          {reward.title[lang]}
+                        </h2>
+                        <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                          {reward.description[lang]}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/8">
+                      <div className="text-xs text-slate-400 font-mono-num">
+                        {t.requirementLabel}: {t.questionLabel} {reward.minLevel}/15 (
+                        {Math.min(profile.highestLevel, reward.minLevel)}/{reward.minLevel})
+                      </div>
+
+                      {isClaimed ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+                          <Check className="w-4 h-4" />
+                          {t.claimed}
+                        </span>
+                      ) : isUnlocked ? (
+                        <button
+                          disabled={claimingId === reward.id}
+                          onClick={() => void handleClaim(reward)}
+                          className="min-h-[42px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors whitespace-nowrap"
+                        >
+                          {claimingId === reward.id ? '...' : t.claimReward}
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                          <Lock className="w-3.5 h-3.5" />
+                          {t.locked}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         </div>
-      </section>
+      )}
     </div>
   );
 };

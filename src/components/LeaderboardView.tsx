@@ -17,6 +17,7 @@ import {
   getCurrentWeekKey,
 } from '../data/achievements.ts';
 import { TRANSLATIONS } from '../data/i18n.ts';
+import { PLAYER_TITLES } from '../data/progression.ts';
 import { subscribeClans, subscribeLeaderboard } from '../lib/firebase.ts';
 import type {
   ClanData,
@@ -272,8 +273,13 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                           {entry.displayName}
                           {entry.userId === currentUid ? ` (${t.youLabel})` : ''}
                         </div>
-                        <div className="text-xs text-slate-400">
-                          {t.tiers[entry.rankTier]} · {t.pvpDivisions[division]} ({entry.pvpRating ?? 1000} RP)
+                        <div className="text-xs text-slate-400 truncate">
+                          {entry.equippedTitle && entry.equippedTitle !== 'none' ? (
+                            <span className="text-[#F2C964] font-medium">
+                              {PLAYER_TITLES[entry.equippedTitle].label[lang]} ·{' '}
+                            </span>
+                          ) : null}
+                          S-Lv.{entry.seasonLevel ?? 1} · {t.tiers[entry.rankTier]} · {t.pvpDivisions[division]} ({entry.pvpRating ?? 1000} RP)
                         </div>
                       </div>
                     </div>
@@ -333,15 +339,25 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                 entry.displayName.slice(0, 1).toUpperCase()
                               )}
                             </div>
-                            <span className={`font-medium ${frame.nameColorClass}`}>
-                              {entry.clanTag && (
-                                <span className="font-mono-num text-xs text-cyan-300 mr-1.5">
-                                  [{entry.clanTag}]
-                                </span>
-                              )}
-                              {entry.displayName}
-                              {isMe ? ` (${t.youLabel})` : ''}
-                            </span>
+                            <div className="min-w-0">
+                              <div className={`font-medium truncate ${frame.nameColorClass}`}>
+                                {entry.clanTag && (
+                                  <span className="font-mono-num text-xs text-cyan-300 mr-1.5">
+                                    [{entry.clanTag}]
+                                  </span>
+                                )}
+                                {entry.displayName}
+                                {isMe ? ` (${t.youLabel})` : ''}
+                              </div>
+                              {(entry.equippedTitle && entry.equippedTitle !== 'none') || (entry.seasonLevel ?? 1) > 1 ? (
+                                <div className="text-[11px] text-slate-400 truncate">
+                                  {entry.equippedTitle && entry.equippedTitle !== 'none'
+                                    ? `${PLAYER_TITLES[entry.equippedTitle].label[lang]} · `
+                                    : ''}
+                                  <span className="font-mono-num text-sky-300">S-Lv.{entry.seasonLevel ?? 1}</span>
+                                </div>
+                              ) : null}
+                            </div>
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-xs text-slate-300">

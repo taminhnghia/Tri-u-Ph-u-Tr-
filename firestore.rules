@@ -74,8 +74,33 @@ service cloud.firestore {
       );
     }
 
+    function isValidStudioTheme(theme) {
+      return theme is string && theme.size() <= 32 && (
+        theme == 'classic_gold' ||
+        theme == 'cyber_arena' ||
+        theme == 'crimson_gala' ||
+        theme == 'emerald_vault'
+      );
+    }
+
+    function isValidPlayerTitle(title) {
+      return title is string && title.size() <= 32 && (
+        title == 'none' ||
+        title == 'history_sage' ||
+        title == 'blitz_flash' ||
+        title == 'royale_king' ||
+        title == 'boss_slayer' ||
+        title == 'grand_millionaire' ||
+        title == 'season_champion'
+      );
+    }
+
     function isBoundedStringList(arr, maxLen) {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 64));
+    }
+
+    function isBoundedIntList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is int && arr[0] >= 1 && arr[0] <= 15));
     }
 
     // --- Validation Blueprints (Pillar 2) ---
@@ -109,6 +134,12 @@ service cloud.firestore {
           'clanId',
           'clanTag',
           'lastClanChestWeek',
+          'seasonXp',
+          'claimedSeasonTiers',
+          'unlockedThemes',
+          'equippedTheme',
+          'equippedTitle',
+          'defeatedBosses',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -141,6 +172,12 @@ service cloud.firestore {
           'clanId',
           'clanTag',
           'lastClanChestWeek',
+          'seasonXp',
+          'claimedSeasonTiers',
+          'unlockedThemes',
+          'equippedTheme',
+          'equippedTitle',
+          'defeatedBosses',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -173,6 +210,12 @@ service cloud.firestore {
         data.clanId is string && data.clanId.size() <= 64 &&
         data.clanTag is string && data.clanTag.size() <= 8 &&
         data.lastClanChestWeek is string && data.lastClanChestWeek.size() <= 16 &&
+        data.seasonXp is int && data.seasonXp >= 0 && data.seasonXp <= 1000000 &&
+        isBoundedIntList(data.claimedSeasonTiers, 15) &&
+        isBoundedStringList(data.unlockedThemes, 10) &&
+        isValidStudioTheme(data.equippedTheme) &&
+        isValidPlayerTitle(data.equippedTitle) &&
+        isBoundedStringList(data.defeatedBosses, 15) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -192,6 +235,8 @@ service cloud.firestore {
           'clanTag',
           'blitzBestScore',
           'royaleWins',
+          'equippedTitle',
+          'seasonLevel',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -209,6 +254,8 @@ service cloud.firestore {
           'clanTag',
           'blitzBestScore',
           'royaleWins',
+          'equippedTitle',
+          'seasonLevel',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -226,6 +273,8 @@ service cloud.firestore {
         data.clanTag is string && data.clanTag.size() <= 8 &&
         data.blitzBestScore is int && data.blitzBestScore >= 0 && data.blitzBestScore <= 1000000 &&
         data.royaleWins is int && data.royaleWins >= 0 && data.royaleWins <= 100000 &&
+        isValidPlayerTitle(data.equippedTitle) &&
+        data.seasonLevel is int && data.seasonLevel >= 1 && data.seasonLevel <= 15 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -415,6 +464,12 @@ service cloud.firestore {
             'clanId',
             'clanTag',
             'lastClanChestWeek',
+            'seasonXp',
+            'claimedSeasonTiers',
+            'unlockedThemes',
+            'equippedTheme',
+            'equippedTitle',
+            'defeatedBosses',
             'updatedAt'
           ])
         );
@@ -457,6 +512,8 @@ service cloud.firestore {
             'clanTag',
             'blitzBestScore',
             'royaleWins',
+            'equippedTitle',
+            'seasonLevel',
             'updatedAt'
           ])
         );

@@ -8,6 +8,7 @@ import type {
   RewardDefinition,
 } from '../types/game.ts';
 import { EXTENDED_QUESTIONS } from './questionsExtended.ts';
+import { WAVE3_QUESTIONS } from './questionsWave3.ts';
 
 export const ASSETS = {
   studioStage: '/src/assets/images/studio_arena_stage_1796226349602.jpg',
@@ -153,8 +154,8 @@ export const QUESTION_PACKS_META: QuestionPackMeta[] = [
     isCore: true,
     isNew: false,
     releasedAt: '2026-11-05',
-    questionCount: 30,
-    sizeKb: 42,
+    questionCount: 45,
+    sizeKb: 64,
     accentTag: 'culture',
     title: {
       vi: 'Bộ Kinh Điển Toàn Cầu',
@@ -163,10 +164,10 @@ export const QUESTION_PACKS_META: QuestionPackMeta[] = [
       es: 'Edición Clásica Global',
     },
     description: {
-      vi: '30 câu hỏi nền tảng đa lĩnh vực luôn tích hợp sẵn ngoại tuyến để chơi ngay mọi lúc.',
-      en: '30 foundational multi-topic questions always bundled for instant offline play.',
-      ja: 'オフラインで即プレイ可能な定番総合問題30問セット。',
-      es: '30 preguntas clásicas multitemáticas siempre listas para jugar sin conexión.',
+      vi: '45 câu hỏi nền tảng đa lĩnh vực luôn tích hợp sẵn ngoại tuyến để chơi ngay mọi lúc.',
+      en: '45 foundational multi-topic questions always bundled for instant offline play.',
+      ja: 'オフラインで即プレイ可能な定番総合問題45問セット。',
+      es: '45 preguntas clásicas multitemáticas siempre listas para jugar sin conexión.',
     },
   },
   {
@@ -261,7 +262,7 @@ export const QUESTION_PACKS_META: QuestionPackMeta[] = [
     id: 'weekly-w52',
     weekNumber: 52,
     isCore: false,
-    isNew: true,
+    isNew: false,
     releasedAt: '2026-12-02',
     questionCount: 15,
     sizeKb: 24,
@@ -273,10 +274,76 @@ export const QUESTION_PACKS_META: QuestionPackMeta[] = [
       es: 'Semana 52: Tecnología, Economía y Mundo Actual',
     },
     description: {
-      vi: 'Gói mới nhất tuần này về AI, mật mã học, y sinh mRNA, vệ tinh quỹ đạo thấp và kinh tế toàn cầu.',
-      en: 'This week’s drop on AI, cryptography, mRNA breakthroughs, LEO satellites, and global economics.',
-      ja: 'AI、暗号技術、mRNA、低軌道衛星、経済学を網羅した今週の最新パック。',
-      es: 'Lanzamiento semanal sobre IA, criptografía, vacunas ARNm, satélites LEO y economía global.',
+      vi: 'Chuyên đề về AI, mật mã học, y sinh mRNA, vệ tinh quỹ đạo thấp và kinh tế toàn cầu.',
+      en: 'Dedicated pack on AI, cryptography, mRNA breakthroughs, LEO satellites, and global economics.',
+      ja: 'AI、暗号技術、mRNA、低軌道衛星、経済学を網羅した特集パック。',
+      es: 'Edición sobre IA, criptografía, vacunas ARNm, satélites LEO y economía global.',
+    },
+  },
+  {
+    id: 'weekly-w53',
+    weekNumber: 53,
+    isCore: false,
+    isNew: true,
+    releasedAt: '2026-12-03',
+    questionCount: 15,
+    sizeKb: 24,
+    accentTag: 'nature',
+    title: {
+      vi: 'Tuần 53: Đại Dương, Sinh Học & Y Học',
+      en: 'Week 53: Oceans, Biology & Medicine',
+      ja: '第53週：深海・生命科学・医学',
+      es: 'Semana 53: Océanos, Biología y Medicina',
+    },
+    description: {
+      vi: 'Khám phá rãnh Mariana, phát quang sinh học, CRISPR-Cas9, hồi hải mã và kỳ quan sự sống.',
+      en: 'Dive into the Mariana Trench, bioluminescence, CRISPR-Cas9, neuroscience, and marine life.',
+      ja: 'マリアナ海溝、生物発光、CRISPR-Cas9、脳科学など生命の神秘に迫る15問。',
+      es: 'Sumérgete en la Fosa de las Marianas, bioluminiscencia, CRISPR-Cas9 y neurociencia.',
+    },
+  },
+  {
+    id: 'weekly-w54',
+    weekNumber: 54,
+    isCore: false,
+    isNew: true,
+    releasedAt: '2026-12-03',
+    questionCount: 15,
+    sizeKb: 24,
+    accentTag: 'culture',
+    title: {
+      vi: 'Tuần 54: Kiến Trúc, Kinh Tế & Danh Nhân',
+      en: 'Week 54: Architecture, Economics & Legends',
+      ja: '第54週：名建築・経済史・偉人たち',
+      es: 'Semana 54: Arquitectura, Economía y Leyendas',
+    },
+    description: {
+      vi: 'Từ Pantheon, Sagrada Família, Bauhaus đến Bretton Woods và Cân bằng Nash kinh điển.',
+      en: 'From the Pantheon, Sagrada Família, and Bauhaus to Bretton Woods and Nash Equilibrium.',
+      ja: 'パンテオン、サグラダ・ファミリア、バウハウスからブレトン・ウッズ、ナッシュ均衡まで。',
+      es: 'Del Panteón, la Sagrada Familia y la Bauhaus a Bretton Woods y el equilibrio de Nash.',
+    },
+  },
+  {
+    id: 'weekly-w55',
+    weekNumber: 55,
+    isCore: false,
+    isNew: true,
+    releasedAt: '2026-12-03',
+    questionCount: 15,
+    sizeKb: 24,
+    accentTag: 'technology',
+    title: {
+      vi: 'Tuần 55: Siêu Trí Tuệ & Logic Toàn Cầu',
+      en: 'Week 55: Grandmaster Logic & World Trivia',
+      ja: '第55週：超知能ロジック＆世界雑学',
+      es: 'Semana 55: Lógica Maestra y Trivia Global',
+    },
+    description: {
+      vi: 'Nghịch lý Monty Hall, sinh nhật, Claude Shannon, hố đen, cờ vua đỉnh cao và sử thi cổ đại.',
+      en: 'Monty Hall & Birthday paradoxes, Claude Shannon, black holes, chess Elo records, and ancient epics.',
+      ja: 'モンティ・ホール問題、シャノン情報理論、ブラックホール、チェス王者、最古の叙事詩。',
+      es: 'Paradojas de probabilidad, Claude Shannon, agujeros negros, ajedrez y epopeyas antiguas.',
     },
   },
 ];
@@ -1686,7 +1753,11 @@ const BASE_QUESTIONS: Question[] = [
   },
 ];
 
-export const ALL_QUESTIONS: Question[] = [...BASE_QUESTIONS, ...EXTENDED_QUESTIONS];
+export const ALL_QUESTIONS: Question[] = [
+  ...BASE_QUESTIONS,
+  ...EXTENDED_QUESTIONS,
+  ...WAVE3_QUESTIONS,
+];
 
 export function getQuestionsForPacks(packIds: string[]): Question[] {
   const allowed = new Set(packIds.length > 0 ? packIds : ['core-classic']);
