@@ -1,0 +1,6 @@
+{
+  "name": "Triệu Phú Đấu Trí",
+  "description": "Trò chơi Ai là triệu phú trực tuyến & ngoại tuyến với bộ câu hỏi cập nhật hàng tuần, phòng thách đấu bạn bè, vật phẩm hỗ trợ, bảng xếp hạng toàn cầu và đồng bộ đám mây.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

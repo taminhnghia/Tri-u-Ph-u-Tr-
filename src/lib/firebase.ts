@@ -1,0 +1,800 @@
+import { initializeApp } from 'firebase/app';
+import {
+  GoogleAuthProvider,
+  getAuth,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { getCurrentWeekKey } from '../data/achievements.ts';
+import { computeRankTier } from '../data/questions.ts';
+import type {
+  AvatarFrameId,
+  ClanData,
+  Language,
+  LeaderboardEntryData,
+  Question,
+  QuestionCategory,
+  QuestionPackFull,
+  RewardDefinition,
+  UserProfileData,
+} from '../types/game.ts';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+const googleProvider = new GoogleAuthProvider();
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
+
+let pendingGoogleSignIn: Promise<User | null> | null = null;
+
+export async function signInWithGoogle(): Promise<User | null> {
+  if (auth.currentUser) return auth.currentUser;
+  if (pendingGoogleSignIn) return pendingGoogleSignIn;
+
+  pendingGoogleSignIn = (async () => {
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      return result.user;
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code ?? '')
+          : '';
+      if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        return null;
+      }
+      throw error;
+    } finally {
+      pendingGoogleSignIn = null;
+    }
+  })();
+
+  return pendingGoogleSignIn;
+}
+
+export async function logoutGoogle(): Promise<void> {
+  await signOut(auth);
+}
+
+function clampInt(val: number, min: number, max: number): number {
+  if (!Number.isFinite(val)) return min;
+  return Math.max(min, Math.min(max, Math.floor(val)));
+}
+
+function sanitizeStringList(list: string[], maxItems = 30): string[] {
+  const unique = Array.from(new Set(list.filter((x) => typeof x === 'string' && x.length > 0)));
+  return unique.slice(0, maxItems).map((s) => s.slice(0, 64));
+}
+
+function sanitizeLang(lang: string): Language {
+  if (lang === 'vi' || lang === 'en' || lang === 'ja' || lang === 'es') return lang;
+  return 'vi';
+}
+
+function sanitizeFrame(frame: string | undefined): AvatarFrameId {
+  if (
+    frame === 'gold_crown' ||
+    frame === 'emerald_sage' ||
+    frame === 'royal_violet' ||
+    frame === 'crimson_flame' ||
+    frame === 'cyber_cyan'
+  ) {
+    return frame;
+  }
+  return 'default';
+}
+
+function sanitizeDateKey(val: string | undefined): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, 16);
+}
+
+function sanitizeClanId(val: string | undefined): string {
+  if (typeof val !== 'string') return '';
+  return val.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 64);
+}
+
+function sanitizeClanTag(val: string | undefined): string {
+  if (typeof val !== 'string') return '';
+  return val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+}
+
+function sanitizeProfileFields(user: User, input: UserProfileData) {
+  const displayName = (input.displayName || user.displayName || 'Player').trim().slice(0, 60) || 'Player';
+  const email = (user.email || input.email || '').trim().slice(0, 160);
+  const photoUrl = (user.photoURL || input.photoUrl || '').trim().slice(0, 500);
+
+  return {
+    uid: user.uid,
+    displayName,
+    email,
+    photoUrl,
+    goldCoins: clampInt(input.goldCoins, 0, 100_000_000),
+    bestScore: clampInt(input.bestScore, 0, 500_000_000),
+    totalWins: clampInt(input.totalWins, 0, 100_000),
+    gamesPlayed: clampInt(input.gamesPlayed, 0, 500_000),
+    highestLevel: clampInt(input.highestLevel, 0, 15),
+    winStreak: clampInt(input.winStreak, 0, 10_000),
+    preferredLang: sanitizeLang(input.preferredLang),
+    itemTimeFreeze: clampInt(input.itemTimeFreeze, 0, 99),
+    itemSafetyShield: clampInt(input.itemSafetyShield, 0, 99),
+    itemDoublePrize: clampInt(input.itemDoublePrize, 0, 99),
+    itemExpertHint: clampInt(input.itemExpertHint, 0, 99),
+    unlockedRewards: sanitizeStringList(input.unlockedRewards, 30),
+    downloadedPackIds: sanitizeStringList(input.downloadedPackIds, 30),
+    pvpRating: clampInt(input.pvpRating ?? 1000, 0, 10_000),
+    loginStreak: clampInt(input.loginStreak ?? 0, 0, 3650),
+    lastCheckInDate: sanitizeDateKey(input.lastCheckInDate),
+    lastDailyDate: sanitizeDateKey(input.lastDailyDate),
+    achievements: sanitizeStringList(input.achievements ?? [], 30),
+    equippedFrame: sanitizeFrame(input.equippedFrame),
+    blitzBestScore: clampInt(input.blitzBestScore ?? 0, 0, 1_000_000),
+    royaleWins: clampInt(input.royaleWins ?? 0, 0, 100_000),
+    clanId: sanitizeClanId(input.clanId),
+    clanTag: sanitizeClanTag(input.clanTag),
+    lastClanChestWeek: sanitizeDateKey(input.lastClanChestWeek),
+  };
+}
+
+export async function loadOrCreateUserProfile(
+  user: User,
+  localState: UserProfileData
+): Promise<UserProfileData> {
+  const userPath = `users/${user.uid}`;
+  const userRef = doc(db, 'users', user.uid);
+  const lbPath = `leaderboard/${user.uid}`;
+  const lbRef = doc(db, 'leaderboard', user.uid);
+
+  let existingSnap;
+  try {
+    existingSnap = await getDoc(userRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
+
+  if (existingSnap.exists()) {
+    const cloud = existingSnap.data() as Partial<UserProfileData>;
+    const merged: UserProfileData = {
+      uid: user.uid,
+      displayName: user.displayName || cloud.displayName || localState.displayName || 'Player',
+      email: user.email || cloud.email || '',
+      photoUrl: user.photoURL || cloud.photoUrl || '',
+      goldCoins: Math.max(cloud.goldCoins ?? 0, localState.goldCoins ?? 0),
+      bestScore: Math.max(cloud.bestScore ?? 0, localState.bestScore ?? 0),
+      totalWins: Math.max(cloud.totalWins ?? 0, localState.totalWins ?? 0),
+      gamesPlayed: Math.max(cloud.gamesPlayed ?? 0, localState.gamesPlayed ?? 0),
+      highestLevel: Math.max(cloud.highestLevel ?? 0, localState.highestLevel ?? 0),
+      winStreak: Math.max(cloud.winStreak ?? 0, localState.winStreak ?? 0),
+      preferredLang: sanitizeLang(localState.preferredLang || cloud.preferredLang || 'vi'),
+      itemTimeFreeze: Math.max(cloud.itemTimeFreeze ?? 0, localState.itemTimeFreeze ?? 0),
+      itemSafetyShield: Math.max(cloud.itemSafetyShield ?? 0, localState.itemSafetyShield ?? 0),
+      itemDoublePrize: Math.max(cloud.itemDoublePrize ?? 0, localState.itemDoublePrize ?? 0),
+      itemExpertHint: Math.max(cloud.itemExpertHint ?? 0, localState.itemExpertHint ?? 0),
+      unlockedRewards: sanitizeStringList([...(cloud.unlockedRewards || []), ...(localState.unlockedRewards || [])]),
+      downloadedPackIds: sanitizeStringList([
+        'core-classic',
+        ...(cloud.downloadedPackIds || []),
+        ...(localState.downloadedPackIds || []),
+      ]),
+      pvpRating: Math.max(cloud.pvpRating ?? 1000, localState.pvpRating ?? 1000),
+      loginStreak: Math.max(cloud.loginStreak ?? 0, localState.loginStreak ?? 0),
+      lastCheckInDate:
+        (localState.lastCheckInDate || '') > (cloud.lastCheckInDate || '')
+          ? sanitizeDateKey(localState.lastCheckInDate)
+          : sanitizeDateKey(cloud.lastCheckInDate),
+      lastDailyDate:
+        (localState.lastDailyDate || '') > (cloud.lastDailyDate || '')
+          ? sanitizeDateKey(localState.lastDailyDate)
+          : sanitizeDateKey(cloud.lastDailyDate),
+      achievements: sanitizeStringList([...(cloud.achievements || []), ...(localState.achievements || [])]),
+      equippedFrame: sanitizeFrame(
+        localState.equippedFrame && localState.equippedFrame !== 'default'
+          ? localState.equippedFrame
+          : cloud.equippedFrame
+      ),
+      blitzBestScore: Math.max(cloud.blitzBestScore ?? 0, localState.blitzBestScore ?? 0),
+      royaleWins: Math.max(cloud.royaleWins ?? 0, localState.royaleWins ?? 0),
+      clanId: sanitizeClanId(cloud.clanId || localState.clanId),
+      clanTag: sanitizeClanTag(cloud.clanTag || localState.clanTag),
+      lastClanChestWeek:
+        (localState.lastClanChestWeek || '') > (cloud.lastClanChestWeek || '')
+          ? sanitizeDateKey(localState.lastClanChestWeek)
+          : sanitizeDateKey(cloud.lastClanChestWeek),
+    };
+
+    await syncUserProfileToCloud(user, merged);
+    return merged;
+  }
+
+  const sanitized = sanitizeProfileFields(user, localState);
+  try {
+    await setDoc(userRef, {
+      ...sanitized,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, userPath);
+  }
+
+  try {
+    await setDoc(lbRef, {
+      userId: user.uid,
+      displayName: sanitized.displayName,
+      photoUrl: sanitized.photoUrl,
+      bestScore: sanitized.bestScore,
+      totalWins: sanitized.totalWins,
+      highestLevel: sanitized.highestLevel,
+      rankTier: computeRankTier(sanitized.bestScore, sanitized.highestLevel),
+      preferredLang: sanitized.preferredLang,
+      pvpRating: sanitized.pvpRating,
+      equippedFrame: sanitized.equippedFrame,
+      clanTag: sanitized.clanTag,
+      blitzBestScore: sanitized.blitzBestScore,
+      royaleWins: sanitized.royaleWins,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, lbPath);
+  }
+
+  return sanitized;
+}
+
+export async function syncUserProfileToCloud(
+  user: User,
+  profile: UserProfileData
+): Promise<void> {
+  const userPath = `users/${user.uid}`;
+  const lbPath = `leaderboard/${user.uid}`;
+  const sanitized = sanitizeProfileFields(user, profile);
+
+  try {
+    await updateDoc(doc(db, 'users', user.uid), {
+      displayName: sanitized.displayName,
+      photoUrl: sanitized.photoUrl,
+      goldCoins: sanitized.goldCoins,
+      bestScore: sanitized.bestScore,
+      totalWins: sanitized.totalWins,
+      gamesPlayed: sanitized.gamesPlayed,
+      highestLevel: sanitized.highestLevel,
+      winStreak: sanitized.winStreak,
+      preferredLang: sanitized.preferredLang,
+      itemTimeFreeze: sanitized.itemTimeFreeze,
+      itemSafetyShield: sanitized.itemSafetyShield,
+      itemDoublePrize: sanitized.itemDoublePrize,
+      itemExpertHint: sanitized.itemExpertHint,
+      unlockedRewards: sanitized.unlockedRewards,
+      downloadedPackIds: sanitized.downloadedPackIds,
+      pvpRating: sanitized.pvpRating,
+      loginStreak: sanitized.loginStreak,
+      lastCheckInDate: sanitized.lastCheckInDate,
+      lastDailyDate: sanitized.lastDailyDate,
+      achievements: sanitized.achievements,
+      equippedFrame: sanitized.equippedFrame,
+      blitzBestScore: sanitized.blitzBestScore,
+      royaleWins: sanitized.royaleWins,
+      clanId: sanitized.clanId,
+      clanTag: sanitized.clanTag,
+      lastClanChestWeek: sanitized.lastClanChestWeek,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, userPath);
+  }
+
+  const lbRef = doc(db, 'leaderboard', user.uid);
+  let lbExists = false;
+  try {
+    const snap = await getDoc(lbRef);
+    lbExists = snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, lbPath);
+  }
+
+  const lbBase = {
+    displayName: sanitized.displayName,
+    photoUrl: sanitized.photoUrl,
+    bestScore: sanitized.bestScore,
+    totalWins: sanitized.totalWins,
+    highestLevel: sanitized.highestLevel,
+    rankTier: computeRankTier(sanitized.bestScore, sanitized.highestLevel),
+    preferredLang: sanitized.preferredLang,
+    pvpRating: sanitized.pvpRating,
+    equippedFrame: sanitized.equippedFrame,
+    clanTag: sanitized.clanTag,
+    blitzBestScore: sanitized.blitzBestScore,
+    royaleWins: sanitized.royaleWins,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (lbExists) {
+    try {
+      await updateDoc(lbRef, lbBase);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, lbPath);
+    }
+  } else {
+    try {
+      await setDoc(lbRef, {
+        userId: user.uid,
+        ...lbBase,
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, lbPath);
+    }
+  }
+}
+
+export function subscribeLeaderboard(
+  onData: (entries: LeaderboardEntryData[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const lbQuery = query(
+    collection(db, 'leaderboard'),
+    where('bestScore', '>=', 0),
+    orderBy('bestScore', 'desc'),
+    limit(50)
+  );
+
+  return onSnapshot(
+    lbQuery,
+    (snapshot) => {
+      const items: LeaderboardEntryData[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          userId: String(data.userId ?? d.id),
+          displayName: String(data.displayName ?? 'Player'),
+          photoUrl: String(data.photoUrl ?? ''),
+          bestScore: Number(data.bestScore ?? 0),
+          totalWins: Number(data.totalWins ?? 0),
+          highestLevel: Number(data.highestLevel ?? 0),
+          rankTier: data.rankTier ?? 'challenger',
+          preferredLang: sanitizeLang(String(data.preferredLang ?? 'vi')),
+          pvpRating: Number(data.pvpRating ?? 1000),
+          equippedFrame: sanitizeFrame(typeof data.equippedFrame === 'string' ? data.equippedFrame : 'default'),
+          clanTag: sanitizeClanTag(typeof data.clanTag === 'string' ? data.clanTag : ''),
+          blitzBestScore: Number(data.blitzBestScore ?? 0),
+          royaleWins: Number(data.royaleWins ?? 0),
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'leaderboard');
+      } catch (wrapped) {
+        onError?.(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function recordRewardClaimInCloud(
+  user: User,
+  reward: RewardDefinition,
+  lang: Language
+): Promise<void> {
+  const safeRewardId = reward.id.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 64);
+  const claimId = `${user.uid}_${safeRewardId}`.slice(0, 128);
+  const claimPath = `rewardClaims/${claimId}`;
+  const claimRef = doc(db, 'rewardClaims', claimId);
+
+  try {
+    const existing = await getDoc(claimRef);
+    if (existing.exists()) return;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, claimPath);
+  }
+
+  try {
+    await setDoc(claimRef, {
+      claimId,
+      userId: user.uid,
+      rewardId: safeRewardId,
+      rewardTitle: reward.title[lang].slice(0, 100),
+      goldBonus: clampInt(reward.goldBonus, 0, 500_000),
+      claimedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, claimPath);
+  }
+}
+
+export async function fetchClaimedRewardIds(user: User): Promise<string[]> {
+  const path = 'rewardClaims';
+  try {
+    const q = query(collection(db, path), where('userId', '==', user.uid));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => String(d.data().rewardId ?? '')).filter(Boolean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+// --- Knowledge Clans & Weekly Cup ---
+
+export function subscribeClans(
+  onData: (clans: ClanData[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'clans'),
+    where('weeklyPoints', '>=', 0),
+    orderBy('weeklyPoints', 'desc'),
+    limit(30)
+  );
+  const currentWeek = getCurrentWeekKey();
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: ClanData[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const docWeek = String(data.weekKey ?? currentWeek);
+        return {
+          clanId: String(data.clanId ?? d.id),
+          name: String(data.name ?? 'Clan'),
+          tag: sanitizeClanTag(String(data.tag ?? '')),
+          description: String(data.description ?? ''),
+          leaderId: String(data.leaderId ?? ''),
+          leaderName: String(data.leaderName ?? 'Leader'),
+          weeklyPoints: docWeek === currentWeek ? Number(data.weeklyPoints ?? 0) : 0,
+          memberCount: Number(data.memberCount ?? 1),
+          weekKey: docWeek,
+        };
+      });
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'clans');
+      } catch (wrapped) {
+        onError?.(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function createClanInCloud(
+  user: User,
+  nameRaw: string,
+  tagRaw: string,
+  descRaw: string
+): Promise<ClanData> {
+  const name = nameRaw.trim().slice(0, 40);
+  const tag = sanitizeClanTag(tagRaw);
+  const description = descRaw.trim().slice(0, 140);
+  if (name.length < 2 || tag.length < 2) {
+    throw new Error('Clan name and 2-5 character tag are required.');
+  }
+
+  const clanId = `clan_${tag.toLowerCase()}_${Date.now().toString(36).slice(-5)}`;
+  const weekKey = getCurrentWeekKey();
+  const displayName = (user.displayName || 'Leader').trim().slice(0, 60) || 'Leader';
+  const photoUrl = (user.photoURL || '').trim().slice(0, 500);
+
+  const clanRef = doc(db, 'clans', clanId);
+  const memberRef = doc(db, 'clans', clanId, 'members', user.uid);
+  const batch = writeBatch(db);
+
+  batch.set(clanRef, {
+    clanId,
+    name,
+    tag,
+    description,
+    leaderId: user.uid,
+    leaderName: displayName,
+    weeklyPoints: 0,
+    memberCount: 1,
+    weekKey,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(memberRef, {
+    userId: user.uid,
+    clanId,
+    displayName,
+    photoUrl,
+    role: 'leader',
+    weeklyContribution: 0,
+    joinedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `clans/${clanId}`);
+  }
+
+  return {
+    clanId,
+    name,
+    tag,
+    description,
+    leaderId: user.uid,
+    leaderName: displayName,
+    weeklyPoints: 0,
+    memberCount: 1,
+    weekKey,
+  };
+}
+
+export async function joinClanInCloud(user: User, clan: ClanData): Promise<void> {
+  const clanRef = doc(db, 'clans', clan.clanId);
+  const memberRef = doc(db, 'clans', clan.clanId, 'members', user.uid);
+  const snap = await getDoc(clanRef);
+  if (!snap.exists()) throw new Error('Clan not found.');
+  const currentCount = clampInt(Number(snap.data().memberCount ?? 1), 0, 99);
+  if (currentCount >= 100) throw new Error('Clan is full.');
+
+  const displayName = (user.displayName || 'Player').trim().slice(0, 60) || 'Player';
+  const photoUrl = (user.photoURL || '').trim().slice(0, 500);
+
+  const batch = writeBatch(db);
+  batch.set(memberRef, {
+    userId: user.uid,
+    clanId: clan.clanId,
+    displayName,
+    photoUrl,
+    role: 'member',
+    weeklyContribution: 0,
+    joinedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(clanRef, {
+    memberCount: currentCount + 1,
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `clans/${clan.clanId}`);
+  }
+}
+
+export async function leaveClanInCloud(user: User, clanId: string): Promise<void> {
+  const safeId = sanitizeClanId(clanId);
+  if (!safeId) return;
+  const clanRef = doc(db, 'clans', safeId);
+  const memberRef = doc(db, 'clans', safeId, 'members', user.uid);
+  const snap = await getDoc(clanRef);
+  if (!snap.exists()) return;
+  const currentCount = clampInt(Number(snap.data().memberCount ?? 1), 1, 100);
+
+  const batch = writeBatch(db);
+  batch.delete(memberRef);
+  batch.update(clanRef, {
+    memberCount: Math.max(0, currentCount - 1),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `clans/${safeId}`);
+  }
+}
+
+export async function contributeClanPointsInCloud(
+  user: User,
+  clanId: string,
+  pointsToAdd: number
+): Promise<void> {
+  const safeId = sanitizeClanId(clanId);
+  const pts = clampInt(pointsToAdd, 1, 50_000);
+  if (!safeId || pts <= 0) return;
+
+  const clanRef = doc(db, 'clans', safeId);
+  const memberRef = doc(db, 'clans', safeId, 'members', user.uid);
+  const weekKey = getCurrentWeekKey();
+
+  try {
+    const [clanSnap, memberSnap] = await Promise.all([getDoc(clanRef), getDoc(memberRef)]);
+    if (!clanSnap.exists() || !memberSnap.exists()) return;
+
+    const clanData = clanSnap.data();
+    const sameWeek = String(clanData.weekKey ?? '') === weekKey;
+    const prevClanPts = sameWeek ? Number(clanData.weeklyPoints ?? 0) : 0;
+    const prevMemberPts = Number(memberSnap.data().weeklyContribution ?? 0);
+
+    const batch = writeBatch(db);
+    batch.update(clanRef, {
+      weeklyPoints: clampInt(prevClanPts + pts, 0, 100_000_000),
+      weekKey,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(memberRef, {
+      displayName: (user.displayName || 'Player').trim().slice(0, 60) || 'Player',
+      photoUrl: (user.photoURL || '').trim().slice(0, 500),
+      weeklyContribution: clampInt(prevMemberPts + pts, 0, 10_000_000),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    // Non-blocking background clan sync; log structured info
+    console.warn('Clan contribution skipped:', error);
+  }
+}
+
+// --- Quiz Studio Shared Decks ---
+
+export async function publishSharedDeckInCloud(
+  user: User,
+  shareCodeRaw: string,
+  pack: QuestionPackFull,
+  lang: Language
+): Promise<void> {
+  const shareCode = shareCodeRaw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+  if (shareCode.length < 4) throw new Error('Invalid share code.');
+
+  const deckRef = doc(db, 'sharedDecks', shareCode);
+  const questions = pack.questions.slice(0, 15).map((q, idx) => ({
+    id: `${shareCode}-q${idx + 1}`,
+    category: q.category,
+    difficulty: q.difficulty,
+    text: q.text[lang] || q.text.vi,
+    options: q.options[lang] || q.options.vi,
+    correctIndex: q.correctIndex,
+    hint: q.hint[lang] || q.hint.vi || '',
+    explanation: q.explanation[lang] || q.explanation.vi || '',
+  }));
+
+  try {
+    await setDoc(deckRef, {
+      shareCode,
+      authorId: user.uid,
+      authorName: (user.displayName || 'Creator').trim().slice(0, 60) || 'Creator',
+      title: (pack.title[lang] || pack.title.vi || 'Custom Quiz').trim().slice(0, 80),
+      description: (pack.description[lang] || pack.description.vi || '').trim().slice(0, 200),
+      accentTag: pack.accentTag,
+      lang,
+      questionCount: questions.length,
+      questions,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `sharedDecks/${shareCode}`);
+  }
+}
+
+export async function fetchSharedDeckFromCloud(shareCodeRaw: string): Promise<QuestionPackFull | null> {
+  const shareCode = shareCodeRaw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+  if (shareCode.length < 4) return null;
+
+  const deckRef = doc(db, 'sharedDecks', shareCode);
+  try {
+    const snap = await getDoc(deckRef);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const rawQs = Array.isArray(data.questions) ? data.questions : [];
+    const wrap = (txt: string): Record<Language, string> => ({ vi: txt, en: txt, ja: txt, es: txt });
+    const packId = `studio-${shareCode.toLowerCase()}`;
+    const questions: Question[] = rawQs.slice(0, 15).map((rq: Record<string, unknown>, idx: number) => {
+      const optsRaw = Array.isArray(rq.options) ? rq.options.map((o) => String(o ?? '')) : ['A', 'B', 'C', 'D'];
+      while (optsRaw.length < 4) optsRaw.push(`Option ${optsRaw.length + 1}`);
+      const four: [string, string, string, string] = [optsRaw[0], optsRaw[1], optsRaw[2], optsRaw[3]];
+      return {
+        id: `${packId}-q${idx + 1}`,
+        packId,
+        category: (rq.category as QuestionCategory) || 'culture',
+        difficulty: (rq.difficulty === 1 || rq.difficulty === 2 || rq.difficulty === 3 ? rq.difficulty : idx < 5 ? 1 : idx < 10 ? 2 : 3) as 1 | 2 | 3,
+        text: wrap(String(rq.text ?? '')),
+        options: { vi: four, en: four, ja: four, es: four },
+        correctIndex: (Number(rq.correctIndex) >= 0 && Number(rq.correctIndex) <= 3 ? Number(rq.correctIndex) : 0) as 0 | 1 | 2 | 3,
+        hint: wrap(String(rq.hint ?? '')),
+        explanation: wrap(String(rq.explanation ?? '')),
+      };
+    });
+
+    const titleStr = String(data.title ?? `Deck ${shareCode}`);
+    const descStr = String(data.description ?? '');
+    return {
+      id: packId,
+      weekNumber: 52,
+      isCore: false,
+      isNew: true,
+      isStudio: true,
+      shareCode,
+      releasedAt: new Date().toISOString().slice(0, 10),
+      questionCount: questions.length,
+      sizeKb: Math.max(6, Math.round(JSON.stringify(questions).length / 1024)),
+      title: wrap(titleStr),
+      description: wrap(descStr),
+      accentTag: (data.accentTag as QuestionCategory) || 'culture',
+      questions,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `sharedDecks/${shareCode}`);
+  }
+}

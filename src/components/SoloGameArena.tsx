@@ -1,0 +1,1160 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Clock,
+  Lightbulb,
+  Mic,
+  MicOff,
+  Music,
+  Phone,
+  RefreshCw,
+  Shield,
+  Snowflake,
+  Sparkles,
+  Trophy,
+  Users,
+  VolumeX,
+  X,
+  LogOut,
+  ChevronRight,
+  ListOrdered,
+} from 'lucide-react';
+import { AiExplainCard } from './AiExplainCard.tsx';
+import { ASSETS, PRIZE_LADDER, build15QuestionRun } from '../data/questions.ts';
+import { TRANSLATIONS } from '../data/i18n.ts';
+import { loadRecentQuestionIds, recordSeenQuestionIds } from '../lib/offlineStorage.ts';
+import { soundEngine } from '../lib/soundEngine.ts';
+import { voiceNarrator } from '../lib/voiceNarrator.ts';
+import type {
+  ItemType,
+  Language,
+  LifelineType,
+  PlayerInventory,
+  Question,
+  QuestionCategory,
+} from '../types/game.ts';
+
+interface SoloGameArenaProps {
+  lang: Language;
+  mode?: 'solo' | 'daily' | 'practice';
+  presetQuestions?: Question[];
+  questionPool: Question[];
+  categoryFilter?: QuestionCategory | 'all';
+  inventory: PlayerInventory;
+  liteMode: boolean;
+  isOnline: boolean;
+  voiceEnabled: boolean;
+  musicEnabled: boolean;
+  onToggleVoice: () => void;
+  onToggleMusic: () => void;
+  onConsumeItem: (item: ItemType) => void;
+  onQuestionResult?: (question: Question, isCorrect: boolean, chosenIndex: number) => void;
+  onFinishRun: (result: {
+    mode: 'solo' | 'daily' | 'practice';
+    prizeAmount: number;
+    goldEarned: number;
+    levelReached: number;
+    wonAll: boolean;
+    maxStreak: number;
+    speedBonusCount: number;
+    usedAnyLifeline: boolean;
+  }) => void;
+  onExit: () => void;
+}
+
+type RoundPhase = 'ANSWERING' | 'LOCKED' | 'REVEALED' | 'ENDED';
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+const QUESTION_SECONDS = 30;
+
+function formatCurrency(amount: number, lang: Language): string {
+  if (lang === 'vi') return `${amount.toLocaleString('vi-VN')} đ`;
+  if (lang === 'ja') return `¥${Math.round(amount / 10).toLocaleString('ja-JP')}`;
+  if (lang === 'es') return `$${Math.round(amount / 150).toLocaleString('es-ES')}`;
+  return `$${Math.round(amount / 150).toLocaleString('en-US')}`;
+}
+
+export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
+  lang,
+  mode = 'solo',
+  presetQuestions,
+  questionPool,
+  categoryFilter = 'all',
+  inventory,
+  liteMode,
+  isOnline,
+  voiceEnabled,
+  musicEnabled,
+  onToggleVoice,
+  onToggleMusic,
+  onConsumeItem,
+  onQuestionResult,
+  onFinishRun,
+  onExit,
+}) => {
+  const t = TRANSLATIONS[lang];
+
+  const [questions, setQuestions] = useState<Question[]>(() =>
+    presetQuestions && presetQuestions.length > 0
+      ? presetQuestions.slice(0, 15)
+      : build15QuestionRun(questionPool, loadRecentQuestionIds(), categoryFilter)
+  );
+  const totalQuestions = Math.max(1, questions.length);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [phase, setPhase] = useState<RoundPhase>('ANSWERING');
+  const [endReason, setEndReason] = useState<'victory' | 'wrong' | 'walkaway' | 'timeout' | null>(null);
+  const [selectedOption, setSelectedOption] = useState<number | null>(null);
+  const [eliminatedOptions, setEliminatedOptions] = useState<number[]>([]);
+  const [timeLeft, setTimeLeft] = useState(QUESTION_SECONDS);
+  const [timerFrozen, setTimerFrozen] = useState(false);
+  const [streak, setStreak] = useState(0);
+  const [maxStreak, setMaxStreak] = useState(0);
+  const [speedBonusGold, setSpeedBonusGold] = useState(0);
+  const [speedBonusCount, setSpeedBonusCount] = useState(0);
+  const [lastSpeedBonus, setLastSpeedBonus] = useState(false);
+
+  // Lifelines (1 each per run)
+  const [usedLifelines, setUsedLifelines] = useState<Record<LifelineType, boolean>>({
+    fiftyFifty: false,
+    phoneFriend: false,
+    askAudience: false,
+    switchQuestion: false,
+  });
+
+  // Tactical support items state
+  const [shieldActive, setShieldActive] = useState(false);
+  const [shieldNotice, setShieldNotice] = useState(false);
+  const [doubleActive, setDoubleActive] = useState(false);
+  const [hintVisible, setHintVisible] = useState(false);
+
+  // Modals / overlays
+  const [audiencePoll, setAudiencePoll] = useState<number[] | null>(null);
+  const [phoneModal, setPhoneModal] = useState<{ dialing: boolean; message: string } | null>(null);
+  const [showMobileLadder, setShowMobileLadder] = useState(false);
+
+  const lockTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reportedRef = useRef(false);
+
+  const currentQuestion = questions[currentIndex];
+  const currentLevelInfo = PRIZE_LADDER[Math.min(currentIndex, PRIZE_LADDER.length - 1)];
+  const securedPrizeSoFar = currentIndex > 0 ? PRIZE_LADDER[Math.min(currentIndex - 1, PRIZE_LADDER.length - 1)].amount : 0;
+
+  const safeGuaranteedPrize = useMemo(() => {
+    if (currentIndex >= 10) return PRIZE_LADDER[9].amount;
+    if (currentIndex >= 5) return PRIZE_LADDER[4].amount;
+    return 0;
+  }, [currentIndex]);
+
+  const finalSummary = useMemo(() => {
+    const mult = doubleActive ? 2 : 1;
+    const dailyBonus = mode === 'daily' ? 300 : 0;
+    if (endReason === 'victory') {
+      const topIdx = Math.min(totalQuestions - 1, 14);
+      return {
+        prize: PRIZE_LADDER[topIdx].amount * mult,
+        gold: PRIZE_LADDER[topIdx].goldReward * mult + speedBonusGold + dailyBonus,
+        level: totalQuestions,
+      };
+    }
+    if (endReason === 'walkaway') {
+      const baseGold = currentIndex > 0 ? PRIZE_LADDER[Math.min(currentIndex - 1, 14)].goldReward : 0;
+      return {
+        prize: securedPrizeSoFar * mult,
+        gold: baseGold * mult + speedBonusGold + (mode === 'daily' && currentIndex >= 5 ? 120 : 0),
+        level: currentIndex,
+      };
+    }
+    const safeLevel = currentIndex >= 10 ? 10 : currentIndex >= 5 ? 5 : 0;
+    const baseGold = safeLevel > 0 ? PRIZE_LADDER[safeLevel - 1].goldReward : 15;
+    return {
+      prize: safeGuaranteedPrize * mult,
+      gold: baseGold * mult + speedBonusGold + (mode === 'daily' && currentIndex >= 5 ? 120 : 0),
+      level: currentIndex,
+    };
+  }, [doubleActive, endReason, currentIndex, securedPrizeSoFar, safeGuaranteedPrize, speedBonusGold, mode, totalQuestions]);
+
+  const finishMatch = useCallback(
+    (
+      reason: 'victory' | 'wrong' | 'walkaway' | 'timeout',
+      clearedCount: number,
+      extraBonusGold = 0,
+      finalMaxStreak?: number,
+      finalSpeedCount?: number
+    ) => {
+      voiceNarrator.stop();
+      setEndReason(reason);
+      setPhase('ENDED');
+
+      if (!reportedRef.current) {
+        reportedRef.current = true;
+        const mult = doubleActive ? 2 : 1;
+        const dailyBonus = mode === 'daily' ? (reason === 'victory' ? 300 : clearedCount >= 5 ? 120 : 0) : 0;
+        let prize = 0;
+        let gold = 15;
+        if (reason === 'victory') {
+          const topIdx = Math.min(totalQuestions - 1, 14);
+          prize = PRIZE_LADDER[topIdx].amount * mult;
+          gold = PRIZE_LADDER[topIdx].goldReward * mult;
+        } else if (reason === 'walkaway') {
+          prize = (clearedCount > 0 ? PRIZE_LADDER[Math.min(clearedCount - 1, 14)].amount : 0) * mult;
+          gold = (clearedCount > 0 ? PRIZE_LADDER[Math.min(clearedCount - 1, 14)].goldReward : 10) * mult;
+        } else {
+          const safeLvl = clearedCount >= 10 ? 10 : clearedCount >= 5 ? 5 : 0;
+          prize = (safeLvl > 0 ? PRIZE_LADDER[safeLvl - 1].amount : 0) * mult;
+          gold = (safeLvl > 0 ? PRIZE_LADDER[safeLvl - 1].goldReward : 15) * mult;
+        }
+        const usedAnyLifeline = Object.values(usedLifelines).some(Boolean);
+        onFinishRun({
+          mode,
+          prizeAmount: mode === 'practice' ? 0 : prize,
+          goldEarned: gold + speedBonusGold + extraBonusGold + dailyBonus,
+          levelReached: clearedCount,
+          wonAll: reason === 'victory' && totalQuestions === 15 && mode !== 'practice',
+          maxStreak: finalMaxStreak ?? maxStreak,
+          speedBonusCount: finalSpeedCount ?? speedBonusCount,
+          usedAnyLifeline,
+        });
+      }
+    },
+    [doubleActive, mode, totalQuestions, usedLifelines, onFinishRun, speedBonusGold, maxStreak, speedBonusCount]
+  );
+
+  // Countdown Timer (pure state update only)
+  useEffect(() => {
+    if (phase !== 'ANSWERING' || timerFrozen || audiencePoll || phoneModal) return;
+
+    const timer = setInterval(() => {
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [phase, timerFrozen, audiencePoll, phoneModal]);
+
+  // Handle countdown tick sounds and timeout outside of state updaters
+  useEffect(() => {
+    if (phase !== 'ANSWERING' || timerFrozen || audiencePoll || phoneModal) return;
+
+    if (timeLeft === 0) {
+      soundEngine.playWrong();
+      finishMatch('timeout', currentIndex);
+    } else if (timeLeft > 0 && timeLeft <= 9) {
+      soundEngine.playTick(timeLeft <= 4);
+    }
+  }, [timeLeft, phase, timerFrozen, audiencePoll, phoneModal, currentIndex, finishMatch]);
+
+  // Host Voice MC auto-narration on new question
+  useEffect(() => {
+    if (phase === 'ANSWERING' && voiceEnabled && currentQuestion && !audiencePoll && !phoneModal) {
+      voiceNarrator.speakQuestion(
+        currentQuestion.text[lang],
+        currentQuestion.options[lang],
+        lang,
+        currentIndex + 1
+      );
+    }
+  }, [currentQuestion, currentIndex, lang, phase, voiceEnabled, audiencePoll, phoneModal]);
+
+  // 3-tier dynamic studio tension music bed
+  useEffect(() => {
+    if (phase === 'ANSWERING' && musicEnabled) {
+      const tier: 1 | 2 | 3 = currentIndex < 5 ? 1 : currentIndex < 10 ? 2 : 3;
+      soundEngine.startTensionMusic(tier);
+    } else {
+      soundEngine.stopTensionMusic();
+    }
+  }, [phase, musicEnabled, currentIndex]);
+
+  useEffect(() => {
+    return () => {
+      voiceNarrator.stop();
+      soundEngine.stopTensionMusic();
+      if (lockTimeoutRef.current) clearTimeout(lockTimeoutRef.current);
+    };
+  }, []);
+
+  const handleSelectOption = (idx: number) => {
+    if (phase !== 'ANSWERING' || eliminatedOptions.includes(idx)) return;
+    soundEngine.playClick();
+    setSelectedOption(idx);
+    setShieldNotice(false);
+  };
+
+  const handleConfirmAnswer = () => {
+    if (phase !== 'ANSWERING' || selectedOption === null || !currentQuestion) return;
+    voiceNarrator.stop();
+    setPhase('LOCKED');
+    soundEngine.playLockIn();
+    recordSeenQuestionIds([currentQuestion.id]);
+
+    lockTimeoutRef.current = setTimeout(() => {
+      const isCorrect = selectedOption === currentQuestion.correctIndex;
+      if (isCorrect) {
+        onQuestionResult?.(currentQuestion, true, selectedOption);
+        const earnedSpeed = timeLeft >= 18;
+        const fastBonus = earnedSpeed ? 15 : 0;
+        const nextStreak = streak + 1;
+        const nextMaxStreak = Math.max(maxStreak, nextStreak);
+        const nextSpeedCount = speedBonusCount + (earnedSpeed ? 1 : 0);
+        setStreak(nextStreak);
+        setMaxStreak(nextMaxStreak);
+        setLastSpeedBonus(earnedSpeed);
+        if (fastBonus > 0) {
+          setSpeedBonusGold((prev) => prev + fastBonus);
+          setSpeedBonusCount(nextSpeedCount);
+        }
+
+        if (currentIndex === totalQuestions - 1) {
+          soundEngine.playVictory();
+          finishMatch('victory', totalQuestions, fastBonus, nextMaxStreak, nextSpeedCount);
+        } else {
+          if (currentLevelInfo.safeMilestone) {
+            soundEngine.playMilestone();
+          } else {
+            soundEngine.playCorrect();
+          }
+          setPhase('REVEALED');
+        }
+      } else if (shieldActive) {
+        soundEngine.playItemUse();
+        setShieldActive(false);
+        setShieldNotice(true);
+        setEliminatedOptions((prev) => [...prev, selectedOption]);
+        setSelectedOption(null);
+        setPhase('ANSWERING');
+      } else {
+        onQuestionResult?.(currentQuestion, false, selectedOption);
+        setStreak(0);
+        setLastSpeedBonus(false);
+        soundEngine.playWrong();
+        setPhase('REVEALED');
+      }
+    }, 750);
+  };
+
+  const handleNextOrEnd = () => {
+    if (!currentQuestion) return;
+    const isCorrect = selectedOption === currentQuestion.correctIndex;
+    if (!isCorrect) {
+      finishMatch('wrong', currentIndex);
+      return;
+    }
+
+    setCurrentIndex((prev) => prev + 1);
+    setSelectedOption(null);
+    setEliminatedOptions([]);
+    setTimeLeft(QUESTION_SECONDS);
+    setTimerFrozen(false);
+    setHintVisible(false);
+    setShieldNotice(false);
+    setAudiencePoll(null);
+    setPhoneModal(null);
+    setPhase('ANSWERING');
+  };
+
+  const handleWalkAway = () => {
+    if (phase !== 'ANSWERING') return;
+    soundEngine.playMilestone();
+    finishMatch('walkaway', currentIndex);
+  };
+
+  const handleRestart = () => {
+    voiceNarrator.stop();
+    if (lockTimeoutRef.current) clearTimeout(lockTimeoutRef.current);
+    reportedRef.current = false;
+    setQuestions(
+      presetQuestions && presetQuestions.length > 0
+        ? presetQuestions.slice(0, 15)
+        : build15QuestionRun(questionPool, loadRecentQuestionIds(), categoryFilter)
+    );
+    setCurrentIndex(0);
+    setPhase('ANSWERING');
+    setEndReason(null);
+    setSelectedOption(null);
+    setEliminatedOptions([]);
+    setTimeLeft(QUESTION_SECONDS);
+    setTimerFrozen(false);
+    setStreak(0);
+    setMaxStreak(0);
+    setSpeedBonusGold(0);
+    setSpeedBonusCount(0);
+    setLastSpeedBonus(false);
+    setUsedLifelines({
+      fiftyFifty: false,
+      phoneFriend: false,
+      askAudience: false,
+      switchQuestion: false,
+    });
+    setShieldActive(false);
+    setShieldNotice(false);
+    setDoubleActive(false);
+    setHintVisible(false);
+    setAudiencePoll(null);
+    setPhoneModal(null);
+  };
+
+  // --- Lifelines ---
+  const trigger5050 = () => {
+    if (usedLifelines.fiftyFifty || phase !== 'ANSWERING' || !currentQuestion) return;
+    soundEngine.playLifeline();
+    const wrongs = [0, 1, 2, 3].filter(
+      (i) => i !== currentQuestion.correctIndex && !eliminatedOptions.includes(i)
+    );
+    const shuffled = [...wrongs].sort(() => Math.random() - 0.5);
+    const toEliminate = shuffled.slice(0, 2);
+    setEliminatedOptions((prev) => [...prev, ...toEliminate]);
+    if (selectedOption !== null && toEliminate.includes(selectedOption)) {
+      setSelectedOption(null);
+    }
+    setUsedLifelines((prev) => ({ ...prev, fiftyFifty: true }));
+  };
+
+  const triggerAudience = () => {
+    if (usedLifelines.askAudience || phase !== 'ANSWERING' || !currentQuestion) return;
+    soundEngine.playLifeline();
+    const active = [0, 1, 2, 3].filter((i) => !eliminatedOptions.includes(i));
+    const baseCorrect =
+      currentQuestion.difficulty === 1 ? 68 : currentQuestion.difficulty === 2 ? 54 : 44;
+    const correctPct = Math.min(82, baseCorrect + Math.floor(Math.random() * 14));
+    let remainder = 100 - correctPct;
+    const poll = [0, 0, 0, 0];
+    poll[currentQuestion.correctIndex] = correctPct;
+
+    const others = active.filter((i) => i !== currentQuestion.correctIndex);
+    others.forEach((optIdx, idx) => {
+      if (idx === others.length - 1) {
+        poll[optIdx] = remainder;
+      } else {
+        const slice = Math.floor(Math.random() * (remainder + 1));
+        poll[optIdx] = slice;
+        remainder -= slice;
+      }
+    });
+
+    setAudiencePoll(poll);
+    setUsedLifelines((prev) => ({ ...prev, askAudience: true }));
+  };
+
+  const triggerPhoneFriend = () => {
+    if (usedLifelines.phoneFriend || phase !== 'ANSWERING' || !currentQuestion) return;
+    soundEngine.playPhoneRing();
+    setUsedLifelines((prev) => ({ ...prev, phoneFriend: true }));
+    setPhoneModal({ dialing: true, message: t.advisorCalling });
+
+    const letter = OPTION_LETTERS[currentQuestion.correctIndex];
+    const conf = currentQuestion.difficulty === 1 ? 94 : currentQuestion.difficulty === 2 ? 84 : 76;
+    const adviceByLang: Record<Language, string> = {
+      vi: `"Chào bạn! Theo kiến thức của tôi, đáp án chính xác nhiều khả năng là ${letter}. Gợi ý nhỏ: ${currentQuestion.hint.vi} Tôi tự tin khoảng ${conf}%!"`,
+      en: `"Hello! Based on my notes, I strongly lean toward option ${letter}. Quick clue: ${currentQuestion.hint.en} I am about ${conf}% confident!"`,
+      ja: `「もしもし！私の知識では選択肢 ${letter} が正解だと思います。ヒント：${currentQuestion.hint.ja} 自信度は約${conf}%です！」`,
+      es: `"¡Hola! Según mis datos, la respuesta más probable es la ${letter}. Pista clave: ${currentQuestion.hint.es} ¡Estoy un ${conf}% seguro!"`,
+    };
+
+    setTimeout(() => {
+      soundEngine.playLifeline();
+      setPhoneModal({ dialing: false, message: adviceByLang[lang] });
+    }, 950);
+  };
+
+  const triggerSwitchQuestion = () => {
+    if (usedLifelines.switchQuestion || phase !== 'ANSWERING' || !currentQuestion) return;
+    soundEngine.playLifeline();
+    const usedIds = new Set(questions.map((q) => q.id));
+    const replacement =
+      questionPool.find((q) => q.difficulty === currentQuestion.difficulty && !usedIds.has(q.id)) ||
+      questionPool.find((q) => !usedIds.has(q.id));
+
+    if (replacement) {
+      setQuestions((prev) => prev.map((q, idx) => (idx === currentIndex ? replacement : q)));
+      setSelectedOption(null);
+      setEliminatedOptions([]);
+      setTimeLeft(QUESTION_SECONDS);
+      setHintVisible(false);
+    }
+    setUsedLifelines((prev) => ({ ...prev, switchQuestion: true }));
+  };
+
+  // --- Support Items ---
+  const triggerItem = (item: ItemType) => {
+    if (phase !== 'ANSWERING') return;
+    if (item === 'timeFreeze') {
+      if (inventory.itemTimeFreeze <= 0 || timerFrozen) return;
+      onConsumeItem('timeFreeze');
+      soundEngine.playItemUse();
+      setTimerFrozen(true);
+    } else if (item === 'safetyShield') {
+      if (inventory.itemSafetyShield <= 0 || shieldActive) return;
+      onConsumeItem('safetyShield');
+      soundEngine.playItemUse();
+      setShieldActive(true);
+    } else if (item === 'doublePrize') {
+      if (inventory.itemDoublePrize <= 0 || doubleActive) return;
+      onConsumeItem('doublePrize');
+      soundEngine.playItemUse();
+      setDoubleActive(true);
+    } else if (item === 'expertHint') {
+      if (inventory.itemExpertHint <= 0 || hintVisible) return;
+      onConsumeItem('expertHint');
+      soundEngine.playItemUse();
+      setHintVisible(true);
+    }
+  };
+
+  // Keyboard shortcuts (1-4 or A-D, Enter to confirm)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (phase === 'ANSWERING' && !audiencePoll && !phoneModal) {
+        const key = e.key.toUpperCase();
+        if (key === '1' || key === 'A') handleSelectOption(0);
+        if (key === '2' || key === 'B') handleSelectOption(1);
+        if (key === '3' || key === 'C') handleSelectOption(2);
+        if (key === '4' || key === 'D') handleSelectOption(3);
+        if (key === 'ENTER' && selectedOption !== null) handleConfirmAnswer();
+      } else if (phase === 'REVEALED' && e.key === 'Enter') {
+        handleNextOrEnd();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  if (!currentQuestion) return null;
+
+  const isCorrectRevealed = phase === 'REVEALED' && selectedOption === currentQuestion.correctIndex;
+  const timerPct = (timeLeft / QUESTION_SECONDS) * 100;
+
+  return (
+    <div className="relative min-h-[calc(100vh-8rem)]">
+      {/* Subtle Studio Backdrop (skipped in Lite Mode for older phones) */}
+      {!liteMode && (
+        <div className="pointer-events-none fixed inset-0 z-0 opacity-20">
+          <img
+            src={ASSETS.studioStage}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#060D1C]/80 via-[#060D1C]/90 to-[#060D1C]" />
+        </div>
+      )}
+
+      <div className="relative z-10 mx-auto max-w-6xl px-4 py-4 sm:py-6">
+        {/* Compact Game HUD */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+          <div className="flex items-center gap-3 text-sm text-slate-300">
+            <button
+              onClick={onExit}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#0E1A30] text-slate-300 hover:text-white hover:border-white/25 transition-colors"
+              aria-label={t.backToMenu}
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                {mode === 'daily' && (
+                  <>
+                    <span className="text-[#F2C964] font-semibold">{t.dailyModeTag}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
+                {mode === 'practice' && (
+                  <>
+                    <span className="text-emerald-400 font-semibold">{t.practiceModeTag}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
+                <span>{t.categories[currentQuestion.category]}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono-num text-[#F2C964] font-semibold">
+                  {t.questionLabel} {currentIndex + 1}/{totalQuestions}
+                </span>
+                {streak > 1 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-num text-amber-300 font-medium">
+                      {t.streakLabel} ×{streak}
+                    </span>
+                  </>
+                )}
+                {doubleActive && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-emerald-400 font-medium">{t.doubleActiveTag}</span>
+                  </>
+                )}
+                {shieldActive && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-sky-400 font-medium">{t.shieldActiveTag}</span>
+                  </>
+                )}
+              </div>
+              <div className="text-base sm:text-lg font-display font-bold text-white font-mono-num">
+                {formatCurrency(currentLevelInfo.amount * (doubleActive ? 2 : 1), lang)}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Studio Tension Music Toggle */}
+            <button
+              onClick={onToggleMusic}
+              className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                musicEnabled
+                  ? 'border-[#E5B84B]/60 bg-[#E5B84B]/15 text-[#F2C964]'
+                  : 'border-white/10 bg-[#0E1A30] text-slate-400 hover:text-white'
+              }`}
+              title={musicEnabled ? t.musicOn : t.musicOff}
+            >
+              {musicEnabled ? <Music className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              <span className="hidden md:inline">{musicEnabled ? t.musicOn : t.musicOff}</span>
+            </button>
+
+            {/* Host MC Voice Toggle */}
+            <button
+              onClick={onToggleVoice}
+              className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                voiceEnabled
+                  ? 'border-[#E5B84B]/60 bg-[#E5B84B]/15 text-[#F2C964]'
+                  : 'border-white/10 bg-[#0E1A30] text-slate-400 hover:text-white'
+              }`}
+              title={voiceEnabled ? t.voiceOn : t.voiceOff}
+            >
+              {voiceEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+              <span className="hidden sm:inline">{voiceEnabled ? t.voiceOn : t.voiceOff}</span>
+            </button>
+
+            {/* Mobile Prize Ladder trigger */}
+            <button
+              onClick={() => setShowMobileLadder(true)}
+              className="lg:hidden min-h-[44px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <ListOrdered className="w-4 h-4 text-[#E5B84B]" />
+              {t.prizeLadderTitle}
+            </button>
+
+            {currentIndex > 0 && phase === 'ANSWERING' && (
+              <button
+                onClick={handleWalkAway}
+                className="min-h-[44px] px-4 rounded-xl border border-white/15 bg-[#0E1A30] text-xs sm:text-sm font-medium text-slate-200 hover:border-[#E5B84B]/60 hover:text-[#F2C964] transition-colors whitespace-nowrap shrink-0"
+              >
+                {t.walkAway}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-6 items-start">
+          {/* Primary Arena Stage */}
+          <div className="space-y-5">
+            {/* Timer Bar */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 text-slate-400">
+                  {timerFrozen ? (
+                    <>
+                      <Snowflake className="w-3.5 h-3.5 text-sky-400" />
+                      <span className="text-sky-300 font-medium">{t.frozenTag}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Clock className="w-3.5 h-3.5 text-[#E5B84B]" />
+                      <span>{currentLevelInfo.safeMilestone ? t.safeMilestoneTag : t.questionLabel + ' ' + (currentIndex + 1)}</span>
+                    </>
+                  )}
+                </span>
+                <span
+                  className={`font-mono-num text-sm font-bold ${
+                    timerFrozen
+                      ? 'text-sky-300'
+                      : timeLeft <= 8
+                        ? 'text-red-400'
+                        : 'text-[#F2C964]'
+                  }`}
+                >
+                  {timeLeft}s
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-[#0E1A30] overflow-hidden">
+                <div
+                  className={`h-full transition-transform duration-300 origin-left ${
+                    timerFrozen
+                      ? 'bg-sky-400'
+                      : timeLeft <= 8
+                        ? 'bg-red-500'
+                        : 'bg-[#E5B84B]'
+                  }`}
+                  style={{ transform: `scaleX(${timerPct / 100})` }}
+                />
+              </div>
+            </div>
+
+            {/* Question Stage Card */}
+            <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-7">
+              <h2 className="text-lg sm:text-2xl font-display font-bold text-white leading-snug">
+                {currentQuestion.text[lang]}
+              </h2>
+
+              {hintVisible && (
+                <div className="mt-4 pt-4 border-t border-white/10 flex items-start gap-2.5 text-sm text-[#F8E2A0]">
+                  <Lightbulb className="w-4 h-4 text-[#E5B84B] shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold">{t.hintTitle}: </span>
+                    <span className="text-slate-200">{currentQuestion.hint[lang]}</span>
+                  </div>
+                </div>
+              )}
+
+              {shieldNotice && (
+                <div className="mt-4 pt-3 border-t border-sky-400/20 flex items-center gap-2 text-sm text-sky-300">
+                  <Shield className="w-4 h-4 shrink-0" />
+                  <span>{t.shieldSaved}</span>
+                </div>
+              )}
+            </div>
+
+            {/* 4 Touch-Optimized Answer Buttons */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {currentQuestion.options[lang].map((opt, idx) => {
+                const isEliminated = eliminatedOptions.includes(idx);
+                const isSelected = selectedOption === idx;
+                const isCorrectOpt = idx === currentQuestion.correctIndex;
+
+                let stateClasses =
+                  'bg-[#0E1A30] border-white/12 text-slate-100 hover:border-[#E5B84B]/60 hover:bg-[#142544]';
+                let statusIcon: React.ReactNode = null;
+
+                if (isEliminated) {
+                  stateClasses = 'bg-[#091224] border-white/5 text-slate-600 opacity-40 cursor-not-allowed';
+                } else if (phase === 'REVEALED') {
+                  if (isCorrectOpt) {
+                    stateClasses = 'bg-emerald-950/80 border-emerald-400 text-emerald-50';
+                    statusIcon = <Check className="w-5 h-5 text-emerald-400 shrink-0" />;
+                  } else if (isSelected && !isCorrectOpt) {
+                    stateClasses = 'bg-red-950/80 border-red-400 text-red-50';
+                    statusIcon = <X className="w-5 h-5 text-red-400 shrink-0" />;
+                  } else {
+                    stateClasses = 'bg-[#0B1528] border-white/8 text-slate-400';
+                  }
+                } else if (isSelected) {
+                  stateClasses =
+                    phase === 'LOCKED'
+                      ? 'bg-[#E5B84B] border-[#F7DA82] text-[#060D1C] font-semibold animate-pulse-soft'
+                      : 'bg-[#E5B84B]/20 border-[#E5B84B] text-white';
+                }
+
+                return (
+                  <button
+                    key={idx}
+                    disabled={isEliminated || phase !== 'ANSWERING'}
+                    onClick={() => handleSelectOption(idx)}
+                    className={`min-h-[60px] w-full rounded-xl border px-4 py-3.5 text-left flex items-center justify-between gap-3 transition-colors duration-150 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#E5B84B] ${stateClasses}`}
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`font-mono-num text-sm font-bold w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                          isSelected && phase === 'LOCKED'
+                            ? 'bg-[#060D1C] text-[#F2C964]'
+                            : isSelected
+                              ? 'bg-[#E5B84B] text-[#060D1C]'
+                              : 'bg-white/5 text-[#E5B84B]'
+                        }`}
+                      >
+                        {OPTION_LETTERS[idx]}
+                      </span>
+                      <span className="text-sm sm:text-base font-medium leading-snug">
+                        {opt}
+                      </span>
+                    </span>
+                    {statusIcon}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Confirm / Reveal Action Bar */}
+            {phase === 'ANSWERING' && selectedOption !== null && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl bg-[#132340] border border-[#E5B84B]/35 px-5 py-4">
+                <p className="text-sm text-slate-200">
+                  {t.finalAnswerPrompt}{' '}
+                  <strong className="text-[#F2C964]">
+                    {OPTION_LETTERS[selectedOption]}
+                  </strong>
+                </p>
+                <button
+                  onClick={handleConfirmAnswer}
+                  className="w-full sm:w-auto min-h-[48px] px-7 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {t.confirmFinal}
+                </button>
+              </div>
+            )}
+
+            {phase === 'REVEALED' && (
+              <div
+                className={`rounded-2xl border p-5 space-y-4 ${
+                  isCorrectRevealed
+                    ? 'bg-emerald-950/40 border-emerald-500/40'
+                    : 'bg-red-950/40 border-red-500/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 font-display font-bold text-base">
+                    {isCorrectRevealed ? (
+                      <>
+                        <Check className="w-5 h-5 text-emerald-400" />
+                        <span className="text-emerald-300">{t.correctLabel}</span>
+                        {lastSpeedBonus && (
+                          <span className="text-xs font-mono-num font-semibold text-[#F2C964] ml-2">
+                            +15 {t.speedBonusLabel}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <X className="w-5 h-5 text-red-400" />
+                        <span className="text-red-300">{t.wrongLabel}</span>
+                      </>
+                    )}
+                  </div>
+                  <button
+                    onClick={handleNextOrEnd}
+                    className="min-h-[44px] px-5 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm inline-flex items-center gap-1.5 hover:bg-[#F2C964] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {isCorrectRevealed ? t.continueNext : t.close}
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-sm text-slate-300 leading-relaxed">
+                  <strong className="text-white">{t.explanationLabel}: </strong>
+                  {currentQuestion.explanation[lang]}
+                </p>
+                <AiExplainCard
+                  key={`${currentQuestion.id}-${lang}`}
+                  question={currentQuestion}
+                  lang={lang}
+                  isOnline={isOnline}
+                />
+              </div>
+            )}
+
+            {/* Lifelines & Tactical Support Items Row */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              {/* Classic Lifelines */}
+              <div className="space-y-2.5">
+                <div className="text-xs font-medium text-slate-400">{t.lifelinesTitle}</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-2 gap-2">
+                  <button
+                    disabled={usedLifelines.fiftyFifty || phase !== 'ANSWERING'}
+                    onClick={trigger5050}
+                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span className="font-mono-num font-bold text-[#E5B84B]">50:50</span>
+                  </button>
+                  <button
+                    disabled={usedLifelines.phoneFriend || phase !== 'ANSWERING'}
+                    onClick={triggerPhoneFriend}
+                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
+                    <span className="truncate">{t.lifelinePhone}</span>
+                  </button>
+                  <button
+                    disabled={usedLifelines.askAudience || phase !== 'ANSWERING'}
+                    onClick={triggerAudience}
+                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Users className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
+                    <span className="truncate">{t.lifelineAudience}</span>
+                  </button>
+                  <button
+                    disabled={usedLifelines.switchQuestion || phase !== 'ANSWERING'}
+                    onClick={triggerSwitchQuestion}
+                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
+                    <span className="truncate">{t.lifelineSwitch}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Tactical Support Items */}
+              <div className="space-y-2.5">
+                <div className="text-xs font-medium text-slate-400">{t.itemsTitle}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    disabled={inventory.itemTimeFreeze <= 0 || timerFrozen || phase !== 'ANSWERING'}
+                    onClick={() => triggerItem('timeFreeze')}
+                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-sky-400/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-2"
+                  >
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <Snowflake className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      <span className="truncate">{t.itemTimeFreeze}</span>
+                    </span>
+                    <span className="font-mono-num text-slate-400 shrink-0">×{inventory.itemTimeFreeze}</span>
+                  </button>
+
+                  <button
+                    disabled={inventory.itemSafetyShield <= 0 || shieldActive || phase !== 'ANSWERING'}
+                    onClick={() => triggerItem('safetyShield')}
+                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-emerald-400/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-2"
+                  >
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span className="truncate">{t.itemSafetyShield}</span>
+                    </span>
+                    <span className="font-mono-num text-slate-400 shrink-0">×{inventory.itemSafetyShield}</span>
+                  </button>
+
+                  <button
+                    disabled={inventory.itemDoublePrize <= 0 || doubleActive || phase !== 'ANSWERING'}
+                    onClick={() => triggerItem('doublePrize')}
+                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-2"
+                  >
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <Sparkles className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
+                      <span className="truncate">{t.itemDoublePrize}</span>
+                    </span>
+                    <span className="font-mono-num text-slate-400 shrink-0">×{inventory.itemDoublePrize}</span>
+                  </button>
+
+                  <button
+                    disabled={inventory.itemExpertHint <= 0 || hintVisible || phase !== 'ANSWERING'}
+                    onClick={() => triggerItem('expertHint')}
+                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-amber-400/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-2"
+                  >
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <Lightbulb className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="truncate">{t.itemExpertHint}</span>
+                    </span>
+                    <span className="font-mono-num text-slate-400 shrink-0">×{inventory.itemExpertHint}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop 15-Level Prize Ladder */}
+          <aside className="hidden lg:block rounded-2xl bg-[#0E1A30] border border-white/10 p-4">
+            <h3 className="text-xs font-medium text-slate-400 pb-3 border-b border-white/10">
+              {t.prizeLadderTitle}
+            </h3>
+            <ol className="mt-2 space-y-1">
+              {[...PRIZE_LADDER].reverse().map((step) => {
+                const isCurrent = step.level === currentIndex + 1;
+                const isCleared = step.level <= currentIndex;
+                return (
+                  <li
+                    key={step.level}
+                    className={`flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-mono-num ${
+                      isCurrent
+                        ? 'bg-[#E5B84B] text-[#060D1C] font-bold'
+                        : isCleared
+                          ? 'text-emerald-400'
+                          : step.safeMilestone
+                            ? 'text-[#F2C964] font-semibold'
+                            : 'text-slate-400'
+                    }`}
+                  >
+                    <span>
+                      {String(step.level).padStart(2, '0')}
+                      {step.safeMilestone ? ' ★' : ''}
+                    </span>
+                    <span>{formatCurrency(step.amount * (doubleActive ? 2 : 1), lang)}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </aside>
+        </div>
+      </div>
+
+      {/* Audience Poll Modal */}
+      {audiencePoll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0E1A30] border border-white/15 p-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-base text-white">{t.audienceTitle}</h3>
+              <button
+                onClick={() => setAudiencePoll(null)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white"
+                aria-label={t.close}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-3 items-end h-44 pt-4">
+              {audiencePoll.map((pct, idx) => (
+                <div key={idx} className="flex flex-col items-center gap-2 h-full justify-end">
+                  <span className="font-mono-num text-xs font-bold text-[#F2C964]">{pct}%</span>
+                  <div className="w-full bg-[#060D1C] rounded-t-lg h-32 flex items-end overflow-hidden border border-white/10">
+                    <div
+                      className="w-full bg-[#E5B84B] rounded-t-md transition-transform duration-300"
+                      style={{ height: `${Math.max(4, pct)}%` }}
+                    />
+                  </div>
+                  <span className="font-mono-num text-sm font-bold text-white">
+                    {OPTION_LETTERS[idx]}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <button
+              onClick={() => setAudiencePoll(null)}
+              className="w-full min-h-[44px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-semibold text-sm hover:bg-[#F2C964]"
+            >
+              {t.close}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Phone a Friend Modal */}
+      {phoneModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0E1A30] border border-white/15 p-6 space-y-5">
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#132340] border border-[#E5B84B]/40 shrink-0">
+                <img
+                  src={ASSETS.advisorPortrait}
+                  alt={t.advisorTitle}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div>
+                <h3 className="font-display font-bold text-base text-white">{t.advisorTitle}</h3>
+                <p className="text-xs text-[#F2C964] mt-0.5">
+                  {phoneModal.dialing ? t.advisorCalling : '00:18'}
+                </p>
+              </div>
+            </div>
+            <p className="text-sm text-slate-200 leading-relaxed bg-[#060D1C] rounded-xl p-4 border border-white/10">
+              {phoneModal.message}
+            </p>
+            {!phoneModal.dialing && (
+              <button
+                onClick={() => setPhoneModal(null)}
+                className="w-full min-h-[44px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-semibold text-sm hover:bg-[#F2C964]"
+              >
+                {t.close}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Bottom Sheet Prize Ladder */}
+      {showMobileLadder && (
+        <div className="fixed inset-0 z-50 lg:hidden flex items-end bg-black/65">
+          <div className="w-full max-h-[80vh] overflow-y-auto rounded-t-3xl bg-[#0E1A30] border-t border-white/15 p-5 space-y-3">
+            <div className="w-10 h-1.5 rounded-full bg-slate-600 mx-auto" />
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-base text-white">{t.prizeLadderTitle}</h3>
+              <button
+                onClick={() => setShowMobileLadder(false)}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400"
+                aria-label={t.close}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <ol className="space-y-1 pb-4">
+              {[...PRIZE_LADDER].reverse().map((step) => {
+                const isCurrent = step.level === currentIndex + 1;
+                const isCleared = step.level <= currentIndex;
+                return (
+                  <li
+                    key={step.level}
+                    className={`flex items-center justify-between px-3 py-2 rounded-lg text-sm font-mono-num ${
+                      isCurrent
+                        ? 'bg-[#E5B84B] text-[#060D1C] font-bold'
+                        : isCleared
+                          ? 'text-emerald-400'
+                          : step.safeMilestone
+                            ? 'text-[#F2C964] font-semibold'
+                            : 'text-slate-400'
+                    }`}
+                  >
+                    <span>
+                      {String(step.level).padStart(2, '0')}
+                      {step.safeMilestone ? ' ★' : ''}
+                    </span>
+                    <span>{formatCurrency(step.amount * (doubleActive ? 2 : 1), lang)}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </div>
+      )}
+
+      {/* Run Summary Modal */}
+      {phase === 'ENDED' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0E1A30] border border-[#E5B84B]/35 p-6 space-y-5 text-center">
+            <div className="w-20 h-20 mx-auto rounded-2xl overflow-hidden border border-[#E5B84B]/40 bg-[#060D1C] flex items-center justify-center">
+              {endReason === 'victory' ? (
+                <img
+                  src={ASSETS.trophyCrown}
+                  alt={t.victoryTitle}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Trophy className="w-9 h-9 text-[#E5B84B]" />
+              )}
+            </div>
+            <div>
+              <h2 className="text-xl font-display font-bold text-white">
+                {endReason === 'victory'
+                  ? t.victoryTitle
+                  : endReason === 'walkaway'
+                    ? t.walkAwayTitle
+                    : endReason === 'timeout'
+                      ? t.timeUp
+                      : t.gameOverTitle}
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 py-4 border-y border-white/10 text-center">
+              <div>
+                <div className="text-xs text-slate-400">{t.prizeWon}</div>
+                <div className="mt-1 font-mono-num text-sm sm:text-base font-bold text-[#F2C964]">
+                  {formatCurrency(finalSummary.prize, lang)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-400">{t.goldEarned}</div>
+                <div className="mt-1 font-mono-num text-sm sm:text-base font-bold text-emerald-400">
+                  +{finalSummary.gold}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-400">{t.highestReached}</div>
+                <div className="mt-1 font-mono-num text-sm sm:text-base font-bold text-white">
+                  {finalSummary.level}/15
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <button
+                onClick={handleRestart}
+                className="flex-1 min-h-[48px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964] transition-colors whitespace-nowrap"
+              >
+                {t.playAgain}
+              </button>
+              <button
+                onClick={onExit}
+                className="flex-1 min-h-[48px] rounded-xl border border-white/15 bg-[#060D1C] text-slate-200 font-medium text-sm hover:border-white/30 transition-colors whitespace-nowrap"
+              >
+                {t.backToMenu}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

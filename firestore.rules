@@ -1,0 +1,606 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShareCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 10 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLang(lang) {
+      return lang is string && lang.size() == 2 && (lang == 'vi' || lang == 'en' || lang == 'ja' || lang == 'es');
+    }
+
+    function isValidCategory(cat) {
+      return cat is string && cat.size() <= 20 && (
+        cat == 'science' ||
+        cat == 'history' ||
+        cat == 'geography' ||
+        cat == 'culture' ||
+        cat == 'sports' ||
+        cat == 'technology' ||
+        cat == 'nature' ||
+        cat == 'literature'
+      );
+    }
+
+    function isValidRankTier(tier) {
+      return tier is string && tier.size() <= 20 && (
+        tier == 'challenger' ||
+        tier == 'scholar' ||
+        tier == 'master' ||
+        tier == 'grandmaster' ||
+        tier == 'millionaire'
+      );
+    }
+
+    function isValidAvatarFrame(frame) {
+      return frame is string && frame.size() <= 32 && (
+        frame == 'default' ||
+        frame == 'gold_crown' ||
+        frame == 'emerald_sage' ||
+        frame == 'royal_violet' ||
+        frame == 'crimson_flame' ||
+        frame == 'cyber_cyan'
+      );
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 64));
+    }
+
+    // --- Validation Blueprints (Pillar 2) ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'photoUrl',
+          'goldCoins',
+          'bestScore',
+          'totalWins',
+          'gamesPlayed',
+          'highestLevel',
+          'winStreak',
+          'preferredLang',
+          'itemTimeFreeze',
+          'itemSafetyShield',
+          'itemDoublePrize',
+          'itemExpertHint',
+          'unlockedRewards',
+          'downloadedPackIds',
+          'pvpRating',
+          'loginStreak',
+          'lastCheckInDate',
+          'lastDailyDate',
+          'achievements',
+          'equippedFrame',
+          'blitzBestScore',
+          'royaleWins',
+          'clanId',
+          'clanTag',
+          'lastClanChestWeek',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoUrl',
+          'goldCoins',
+          'bestScore',
+          'totalWins',
+          'gamesPlayed',
+          'highestLevel',
+          'winStreak',
+          'preferredLang',
+          'itemTimeFreeze',
+          'itemSafetyShield',
+          'itemDoublePrize',
+          'itemExpertHint',
+          'unlockedRewards',
+          'downloadedPackIds',
+          'pvpRating',
+          'loginStreak',
+          'lastCheckInDate',
+          'lastDailyDate',
+          'achievements',
+          'equippedFrame',
+          'blitzBestScore',
+          'royaleWins',
+          'clanId',
+          'clanTag',
+          'lastClanChestWeek',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.email is string && data.email.size() <= 160 &&
+        data.photoUrl is string && data.photoUrl.size() <= 500 &&
+        data.goldCoins is int && data.goldCoins >= 0 && data.goldCoins <= 100000000 &&
+        data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 500000000 &&
+        data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&
+        data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 500000 &&
+        data.highestLevel is int && data.highestLevel >= 0 && data.highestLevel <= 15 &&
+        data.winStreak is int && data.winStreak >= 0 && data.winStreak <= 10000 &&
+        isValidLang(data.preferredLang) &&
+        data.itemTimeFreeze is int && data.itemTimeFreeze >= 0 && data.itemTimeFreeze <= 99 &&
+        data.itemSafetyShield is int && data.itemSafetyShield >= 0 && data.itemSafetyShield <= 99 &&
+        data.itemDoublePrize is int && data.itemDoublePrize >= 0 && data.itemDoublePrize <= 99 &&
+        data.itemExpertHint is int && data.itemExpertHint >= 0 && data.itemExpertHint <= 99 &&
+        isBoundedStringList(data.unlockedRewards, 30) &&
+        isBoundedStringList(data.downloadedPackIds, 30) &&
+        data.pvpRating is int && data.pvpRating >= 0 && data.pvpRating <= 10000 &&
+        data.loginStreak is int && data.loginStreak >= 0 && data.loginStreak <= 3650 &&
+        data.lastCheckInDate is string && data.lastCheckInDate.size() <= 16 &&
+        data.lastDailyDate is string && data.lastDailyDate.size() <= 16 &&
+        isBoundedStringList(data.achievements, 30) &&
+        isValidAvatarFrame(data.equippedFrame) &&
+        data.blitzBestScore is int && data.blitzBestScore >= 0 && data.blitzBestScore <= 1000000 &&
+        data.royaleWins is int && data.royaleWins >= 0 && data.royaleWins <= 100000 &&
+        data.clanId is string && data.clanId.size() <= 64 &&
+        data.clanTag is string && data.clanTag.size() <= 8 &&
+        data.lastClanChestWeek is string && data.lastClanChestWeek.size() <= 16 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'userId',
+          'displayName',
+          'photoUrl',
+          'bestScore',
+          'totalWins',
+          'highestLevel',
+          'rankTier',
+          'preferredLang',
+          'pvpRating',
+          'equippedFrame',
+          'clanTag',
+          'blitzBestScore',
+          'royaleWins',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'displayName',
+          'photoUrl',
+          'bestScore',
+          'totalWins',
+          'highestLevel',
+          'rankTier',
+          'preferredLang',
+          'pvpRating',
+          'equippedFrame',
+          'clanTag',
+          'blitzBestScore',
+          'royaleWins',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.photoUrl is string && data.photoUrl.size() <= 500 &&
+        data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 500000000 &&
+        data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 100000 &&
+        data.highestLevel is int && data.highestLevel >= 0 && data.highestLevel <= 15 &&
+        isValidRankTier(data.rankTier) &&
+        isValidLang(data.preferredLang) &&
+        data.pvpRating is int && data.pvpRating >= 0 && data.pvpRating <= 10000 &&
+        isValidAvatarFrame(data.equippedFrame) &&
+        data.clanTag is string && data.clanTag.size() <= 8 &&
+        data.blitzBestScore is int && data.blitzBestScore >= 0 && data.blitzBestScore <= 1000000 &&
+        data.royaleWins is int && data.royaleWins >= 0 && data.royaleWins <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRewardClaim(data) {
+      return data.keys().hasAll([
+          'claimId',
+          'userId',
+          'rewardId',
+          'rewardTitle',
+          'goldBonus',
+          'claimedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'claimId',
+          'userId',
+          'rewardId',
+          'rewardTitle',
+          'goldBonus',
+          'claimedAt'
+        ]) &&
+        isValidId(data.claimId) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.rewardId) && data.rewardId.size() <= 64 &&
+        data.rewardTitle is string && data.rewardTitle.size() >= 1 && data.rewardTitle.size() <= 100 &&
+        data.goldBonus is int && data.goldBonus >= 0 && data.goldBonus <= 500000 &&
+        data.claimedAt is timestamp;
+    }
+
+    function isValidClan(data) {
+      return data.keys().hasAll([
+          'clanId',
+          'name',
+          'tag',
+          'description',
+          'leaderId',
+          'leaderName',
+          'weeklyPoints',
+          'memberCount',
+          'weekKey',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clanId',
+          'name',
+          'tag',
+          'description',
+          'leaderId',
+          'leaderName',
+          'weeklyPoints',
+          'memberCount',
+          'weekKey',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.clanId) && data.clanId.size() <= 64 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 40 &&
+        data.tag is string && data.tag.size() >= 2 && data.tag.size() <= 5 && data.tag.matches('^[A-Z0-9]+$') &&
+        data.description is string && data.description.size() <= 140 &&
+        isValidId(data.leaderId) &&
+        data.leaderName is string && data.leaderName.size() >= 1 && data.leaderName.size() <= 60 &&
+        data.weeklyPoints is int && data.weeklyPoints >= 0 && data.weeklyPoints <= 100000000 &&
+        data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 100 &&
+        data.weekKey is string && data.weekKey.size() >= 4 && data.weekKey.size() <= 16 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClanMember(data) {
+      return data.keys().hasAll([
+          'userId',
+          'clanId',
+          'displayName',
+          'photoUrl',
+          'role',
+          'weeklyContribution',
+          'joinedAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'clanId',
+          'displayName',
+          'photoUrl',
+          'role',
+          'weeklyContribution',
+          'joinedAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.clanId) && data.clanId.size() <= 64 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.photoUrl is string && data.photoUrl.size() <= 500 &&
+        data.role is string && data.role.size() <= 12 && (data.role == 'leader' || data.role == 'member') &&
+        data.weeklyContribution is int && data.weeklyContribution >= 0 && data.weeklyContribution <= 10000000 &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSharedDeck(data) {
+      return data.keys().hasAll([
+          'shareCode',
+          'authorId',
+          'authorName',
+          'title',
+          'description',
+          'accentTag',
+          'lang',
+          'questionCount',
+          'questions',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'shareCode',
+          'authorId',
+          'authorName',
+          'title',
+          'description',
+          'accentTag',
+          'lang',
+          'questionCount',
+          'questions',
+          'createdAt'
+        ]) &&
+        isValidShareCode(data.shareCode) &&
+        isValidId(data.authorId) &&
+        data.authorId == request.auth.uid &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 200 &&
+        isValidCategory(data.accentTag) &&
+        isValidLang(data.lang) &&
+        data.questionCount is int && data.questionCount >= 5 && data.questionCount <= 15 &&
+        data.questions is list && data.questions.size() >= 5 && data.questions.size() <= 15 &&
+        data.questions[0] is map &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection 1: Private User Profiles & Cloud Backup (/users/{userId}) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'photoUrl',
+            'goldCoins',
+            'bestScore',
+            'totalWins',
+            'gamesPlayed',
+            'highestLevel',
+            'winStreak',
+            'preferredLang',
+            'itemTimeFreeze',
+            'itemSafetyShield',
+            'itemDoublePrize',
+            'itemExpertHint',
+            'unlockedRewards',
+            'downloadedPackIds',
+            'pvpRating',
+            'loginStreak',
+            'lastCheckInDate',
+            'lastDailyDate',
+            'achievements',
+            'equippedFrame',
+            'blitzBestScore',
+            'royaleWins',
+            'clanId',
+            'clanTag',
+            'lastClanChestWeek',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection 2: Public Global Leaderboard (/leaderboard/{userId}) ---
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.bestScore >= 0;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidLeaderboardEntry(incoming()) &&
+        incoming().userId == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidLeaderboardEntry(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'photoUrl',
+            'bestScore',
+            'totalWins',
+            'highestLevel',
+            'rankTier',
+            'preferredLang',
+            'pvpRating',
+            'equippedFrame',
+            'clanTag',
+            'blitzBestScore',
+            'royaleWins',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection 3: Exclusive Reward Claims (/rewardClaims/{claimId}) ---
+    match /rewardClaims/{claimId} {
+      allow get: if isSignedIn() && isValidId(claimId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(claimId) &&
+        isValidRewardClaim(incoming()) &&
+        incoming().claimId == claimId &&
+        incoming().claimedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // --- Collection 4: Knowledge Clans & Weekly Cup (/clans/{clanId}) ---
+    match /clans/{clanId} {
+      allow get: if isSignedIn() && isValidId(clanId);
+      allow list: if isSignedIn() && resource.data.weeklyPoints >= 0;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(clanId) &&
+        isValidClan(incoming()) &&
+        incoming().clanId == clanId &&
+        incoming().leaderId == request.auth.uid &&
+        incoming().memberCount == 1 &&
+        incoming().weeklyPoints == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        existsAfter(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(clanId) &&
+        isValidClan(incoming()) &&
+        incoming().clanId == existing().clanId &&
+        incoming().tag == existing().tag &&
+        incoming().leaderId == existing().leaderId &&
+        incoming().leaderName == existing().leaderName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Leader updates clan name or description
+          (
+            existing().leaderId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'updatedAt'])
+          ) ||
+          // Action 2: Current member contributes bounded weekly points (+50k max per match)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['weeklyPoints', 'weekKey', 'updatedAt']) &&
+            (
+              (incoming().weekKey != existing().weekKey && incoming().weeklyPoints <= 50000) ||
+              (incoming().weekKey == existing().weekKey &&
+                incoming().weeklyPoints >= existing().weeklyPoints &&
+                incoming().weeklyPoints <= existing().weeklyPoints + 50000)
+            ) &&
+            exists(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid))
+          ) ||
+          // Action 3: Verified user joins clan atomically with member subdoc creation
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+            incoming().memberCount == existing().memberCount + 1 &&
+            !exists(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid))
+          ) ||
+          // Action 4: Current member leaves clan atomically with member subdoc deletion
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+            incoming().memberCount == existing().memberCount - 1 &&
+            exists(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid)) &&
+            !existsAfter(/databases/$(database)/documents/clans/$(clanId)/members/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if false;
+
+      // Subcollection: Clan Members (/clans/{clanId}/members/{userId})
+      match /members/{userId} {
+        allow get: if isSignedIn() && isValidId(clanId) && isValidId(userId) &&
+          exists(/databases/$(database)/documents/clans/$(clanId));
+        allow list: if isSignedIn() && resource.data.clanId == clanId;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(clanId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          isValidClanMember(incoming()) &&
+          incoming().clanId == clanId &&
+          incoming().userId == userId &&
+          incoming().weeklyContribution == 0 &&
+          incoming().joinedAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/clans/$(clanId)) &&
+          (
+            (incoming().role == 'leader' && getAfter(/databases/$(database)/documents/clans/$(clanId)).data.leaderId == request.auth.uid) ||
+            (incoming().role == 'member' && exists(/databases/$(database)/documents/clans/$(clanId)))
+          );
+
+        allow update: if isVerifiedUser() &&
+          isValidId(clanId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          isValidClanMember(incoming()) &&
+          incoming().clanId == existing().clanId &&
+          incoming().userId == existing().userId &&
+          incoming().role == existing().role &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'weeklyContribution', 'updatedAt']) &&
+          exists(/databases/$(database)/documents/clans/$(clanId));
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(clanId) &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/clans/$(clanId));
+      }
+    }
+
+    // --- Collection 5: Quiz Studio Shared Decks (/sharedDecks/{shareCode}) ---
+    match /sharedDecks/{shareCode} {
+      allow get: if isSignedIn() && isValidShareCode(shareCode);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidShareCode(shareCode) &&
+        isValidSharedDeck(incoming()) &&
+        incoming().shareCode == shareCode &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidShareCode(shareCode) &&
+        existing().authorId == request.auth.uid;
+    }
+  }
+}
