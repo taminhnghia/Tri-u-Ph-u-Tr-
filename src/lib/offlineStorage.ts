@@ -71,6 +71,8 @@ export function createDefaultProfile(lang: Language = 'vi'): UserProfileData {
     equippedTheme: 'classic_gold',
     equippedTitle: 'none',
     defeatedBosses: [],
+    tournamentCups: 0,
+    endlessBestStreak: 0,
   };
 }
 
@@ -108,6 +110,8 @@ export function loadLocalProfile(): UserProfileData {
       defeatedBosses: Array.isArray(parsed.defeatedBosses)
         ? parsed.defeatedBosses.filter((x): x is string => typeof x === 'string')
         : [],
+      tournamentCups: typeof parsed.tournamentCups === 'number' ? parsed.tournamentCups : 0,
+      endlessBestStreak: typeof parsed.endlessBestStreak === 'number' ? parsed.endlessBestStreak : 0,
     };
   } catch {
     return createDefaultProfile('vi');

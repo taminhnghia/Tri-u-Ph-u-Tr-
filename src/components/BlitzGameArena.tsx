@@ -15,6 +15,7 @@ import {
 import type { Language, Question } from '../types/game.ts';
 import { TRANSLATIONS } from '../data/i18n.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
+import { QuestionVisual } from './QuestionVisual.tsx';
 
 interface BlitzGameArenaProps {
   questions: Question[];
@@ -417,6 +418,11 @@ export const BlitzGameArena: React.FC<BlitzGameArenaProps> = ({
         <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-snug">
           {currentQuestion.text[lang] || currentQuestion.text.en}
         </h2>
+        {currentQuestion.visual && (
+          <div className="mt-4">
+            <QuestionVisual visual={currentQuestion.visual} compact />
+          </div>
+        )}
       </div>
 
       {/* 4 Instant-Tap Options */}

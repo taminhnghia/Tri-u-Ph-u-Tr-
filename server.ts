@@ -10,10 +10,17 @@ import {
   buildDaily15QuestionRun,
   getQuestionsForPacks,
 } from './src/data/questions.ts';
-import { explainQuestionWithAi, generateAiTopicPack } from './src/server/aiPackGenerator.ts';
+import {
+  explainQuestionWithAi,
+  generateAiPackFromNotes,
+  generateAiTopicPack,
+} from './src/server/aiPackGenerator.ts';
 import type {
   AvatarFrameId,
+  CommunityDeckSummary,
   EmoteId,
+  GhostChallengeRun,
+  GhostStepRecord,
   Language,
   MultiplayerPlayer,
   MultiplayerRoomState,
@@ -21,7 +28,9 @@ import type {
   Question,
   QuestionCategory,
   QuestionPackFull,
+  QuickChatId,
   RoomStatus,
+  TeamSide,
 } from './src/types/game.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -32,8 +41,19 @@ const ROYALE_ROUND_DURATION_MS = 14_000;
 const REVEAL_DURATION_MS = 3_800;
 const MAX_PLAYERS_CLASSIC = 8;
 const MAX_PLAYERS_ROYALE = 10;
+const MAX_PLAYERS_TEAM = 4;
 
 const VALID_EMOTES: EmoteId[] = ['clap', 'fire', 'shock', 'brain', 'sweat', 'crown'];
+const VALID_QUICK_CHATS: QuickChatId[] = [
+  'nice_play',
+  'so_tense',
+  'trust_me',
+  'good_luck',
+  'team_go',
+  'hard_one',
+  'brilliant',
+  'rematch',
+];
 const VALID_CATEGORIES: QuestionCategory[] = [
   'science',
   'history',
@@ -74,7 +94,7 @@ interface InternalSpectator {
 
 interface InternalRoom {
   code: string;
-  mode: 'classic' | 'royale';
+  mode: 'classic' | 'royale' | 'team';
   isPublic: boolean;
   isRanked?: boolean;
   potGold: number;
@@ -95,6 +115,14 @@ interface InternalRoom {
   createdAt: number;
 }
 
+interface StoredCommunityDeck {
+  pack: QuestionPackFull;
+  authorName: string;
+  likes: number;
+  isFeatured: boolean;
+  createdAt: string;
+}
+
 interface QueueEntry {
   ws: WebSocket;
   playerId: string;
@@ -110,7 +138,127 @@ interface QueueEntry {
 const rooms = new Map<string, InternalRoom>();
 const socketMeta = new Map<WebSocket, { roomCode: string; playerId: string; isSpectator?: boolean }>();
 const quickMatchQueue: QueueEntry[] = [];
-const sharedDecksStore = new Map<string, QuestionPackFull>();
+const sharedDecksStore = new Map<string, StoredCommunityDeck>();
+const ghostChallengesStore = new Map<string, GhostChallengeRun>();
+
+function seedFeaturedCommunityDecks(): void {
+  if (sharedDecksStore.size > 0) return;
+  const defs: {
+    code: string;
+    authorName: string;
+    likes: number;
+    accentTag: QuestionCategory;
+    packIdFilter: string;
+    title: Record<Language, string>;
+    description: Record<Language, string>;
+  }[] = [
+    {
+      code: 'QZFLAG',
+      authorName: 'GeoMaster VN',
+      likes: 148,
+      accentTag: 'geography',
+      packIdFilter: 'weekly-w56',
+      title: {
+        vi: 'Thử Thách Quốc Kỳ & Bản Đồ SVG',
+        en: 'SVG Flags & World Atlas Sprint',
+        ja: '国旗＆世界地理SVGクイズ',
+        es: 'Reto de Banderas y Atlas SVG',
+      },
+      description: {
+        vi: 'Tuyển tập 15 câu hỏi trực quan quốc kỳ thế giới do cộng đồng bình chọn.',
+        en: 'Community-voted 15-question visual flags & global geography deck.',
+        ja: 'コミュニティ厳選のビジュアル国旗・地理15問デッキ。',
+        es: 'Mazo visual de 15 preguntas sobre banderas votado por la comunidad.',
+      },
+    },
+    {
+      code: 'QZTECH',
+      authorName: 'CyberSage AI',
+      likes: 126,
+      accentTag: 'technology',
+      packIdFilter: 'weekly-w59',
+      title: {
+        vi: 'Đấu Trường AI, Bảo Mật & Kỹ Thuật',
+        en: 'AI, Cybersecurity & Tech Pro Deck',
+        ja: 'AI・セキュリティ・最新技術デッキ',
+        es: 'Arena de IA, Ciberseguridad y Tech',
+      },
+      description: {
+        vi: 'Bộ câu hỏi công nghệ hiện đại từ Transformer đến mật mã lượng tử.',
+        en: 'Modern tech deck from Transformer architecture to cloud & cybersecurity.',
+        ja: 'Transformerからクラウド、セキュリティまで網羅した15問。',
+        es: 'De arquitecturas Transformer a ciberseguridad moderna.',
+      },
+    },
+    {
+      code: 'QZMATH',
+      authorName: 'Prof. Euler',
+      likes: 109,
+      accentTag: 'science',
+      packIdFilter: 'weekly-w57',
+      title: {
+        vi: 'Hình Học, Quỹ Đạo & Biểu Đồ Trực Quan',
+        en: 'Visual Geometry, Orbits & Charts',
+        ja: '図形・太陽系軌道・グラフ問題集',
+        es: 'Geometría Visual, Órbitas y Gráficos',
+      },
+      description: {
+        vi: '15 câu hỏi kèm sơ đồ hình học SVG, quỹ đạo hành tinh và biểu đồ dữ liệu.',
+        en: '15 visual puzzles featuring inline geometry diagrams, orbits, and bar charts.',
+        ja: '図形や軌道図・グラフを読み解くビジュアル科学15問。',
+        es: '15 retos visuales con diagramas geométricos, órbitas y gráficos.',
+      },
+    },
+    {
+      code: 'QZCINE',
+      authorName: 'Studio Pop',
+      likes: 94,
+      accentTag: 'culture',
+      packIdFilter: 'weekly-w58',
+      title: {
+        vi: 'Điện Ảnh Oscar, Âm Nhạc & Văn Hóa Đại Chúng',
+        en: 'Oscar Cinema, Music & Pop Culture',
+        ja: '映画・音楽・ポップカルチャー特集',
+        es: 'Cine Oscar, Música y Cultura Pop',
+      },
+      description: {
+        vi: 'Từ Studio Ghibli, Parasite đến những tượng đài âm nhạc thế kỷ 20-21.',
+        en: 'From Studio Ghibli and Parasite to global music legends.',
+        ja: 'ジブリやアカデミー賞名作から音楽史まで楽しむ15問。',
+        es: 'Desde Studio Ghibli y Parásitos hasta leyendas de la música.',
+      },
+    },
+  ];
+
+  for (const d of defs) {
+    const qs = ALL_QUESTIONS.filter((q) => q.packId === d.packIdFilter).slice(0, 15);
+    if (qs.length < 5) continue;
+    const pack: QuestionPackFull = {
+      id: `studio-${d.code.toLowerCase()}`,
+      weekNumber: 61,
+      isCore: false,
+      isNew: false,
+      isStudio: true,
+      shareCode: d.code,
+      releasedAt: '2026-12-03',
+      questionCount: qs.length,
+      sizeKb: Math.max(8, Math.round(JSON.stringify(qs).length / 1024)),
+      accentTag: d.accentTag,
+      title: d.title,
+      description: d.description,
+      questions: qs,
+    };
+    sharedDecksStore.set(d.code, {
+      pack,
+      authorName: d.authorName,
+      likes: d.likes,
+      isFeatured: true,
+      createdAt: '2026-12-03T00:00:00.000Z',
+    });
+  }
+}
+
+seedFeaturedCommunityDecks();
 
 function sanitizeFrame(value: unknown): AvatarFrameId {
   if (
@@ -172,7 +320,7 @@ function generateRoomCode(prefix = ''): string {
     for (let i = 0; i < targetLen; i++) {
       code += chars[Math.floor(Math.random() * chars.length)];
     }
-  } while (rooms.has(code) || sharedDecksStore.has(code));
+  } while (rooms.has(code) || sharedDecksStore.has(code) || ghostChallengesStore.has(code));
   return code;
 }
 
@@ -259,6 +407,7 @@ function serializeRoom(room: InternalRoom): MultiplayerRoomState {
       isBot: Boolean(p.isBot),
       eliminated: Boolean(p.eliminated),
       eliminatedRound: p.eliminatedRound ?? null,
+      team: p.team,
     }))
     .sort((a, b) => {
       if (room.mode === 'royale') {
@@ -272,6 +421,18 @@ function serializeRoom(room: InternalRoom): MultiplayerRoomState {
       return b.score - a.score;
     });
 
+  const teamScores =
+    room.mode === 'team'
+      ? sortedPlayers.reduce(
+          (acc, p) => {
+            if (p.team === 'blue') acc.blue += p.score;
+            else acc.gold += p.score;
+            return acc;
+          },
+          { gold: 0, blue: 0 }
+        )
+      : undefined;
+
   return {
     code: room.code,
     mode: room.mode,
@@ -280,6 +441,7 @@ function serializeRoom(room: InternalRoom): MultiplayerRoomState {
     potGold: room.potGold,
     aliveCount: sortedPlayers.filter((p) => !p.eliminated).length,
     suddenSaveNotice: room.suddenSaveNotice,
+    teamScores,
     hostId: room.hostId,
     status: room.status,
     totalRounds: room.totalRounds,
@@ -300,6 +462,7 @@ function serializeRoom(room: InternalRoom): MultiplayerRoomState {
           text: activeQuestion.text,
           options: activeQuestion.options,
           hint: activeQuestion.hint,
+          visual: activeQuestion.visual,
         }
       : null,
     revealData:
@@ -340,6 +503,35 @@ function broadcastEmote(
       playerId: sender.id,
       playerName: sender.name,
       emoteId,
+      sentAt: Date.now(),
+    },
+  });
+  for (const p of room.players.values()) {
+    if (p.socket && p.socket.readyState === WebSocket.OPEN) {
+      p.socket.send(payload);
+    }
+  }
+  for (const s of room.spectators.values()) {
+    if (s.socket.readyState === WebSocket.OPEN) {
+      s.socket.send(payload);
+    }
+  }
+}
+
+function broadcastChat(
+  room: InternalRoom,
+  sender: { id: string; name: string },
+  chatId: QuickChatId,
+  team?: TeamSide
+): void {
+  const payload = JSON.stringify({
+    type: 'room:chat',
+    chat: {
+      id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      playerId: sender.id,
+      playerName: sender.name,
+      chatId,
+      team,
       sentAt: Date.now(),
     },
   });
@@ -401,6 +593,51 @@ function fillRoyaleBots(room: InternalRoom): void {
       isBot: true,
       eliminated: false,
       eliminatedRound: null,
+      socket: null,
+      answerIndex: null,
+      answeredAt: null,
+      lastEmoteAt: 0,
+    });
+  }
+}
+
+function pickBalancedTeam(room: InternalRoom): TeamSide {
+  let gold = 0;
+  let blue = 0;
+  for (const p of room.players.values()) {
+    if (p.team === 'blue') blue++;
+    else gold++;
+  }
+  return gold <= blue ? 'gold' : 'blue';
+}
+
+function fillTeamBots(room: InternalRoom): void {
+  const shuffledBots = [...ROYALE_BOT_ROSTER].sort(() => Math.random() - 0.5);
+  let idx = 0;
+  while (room.players.size < MAX_PLAYERS_TEAM && idx < shuffledBots.length) {
+    const bot = shuffledBots[idx++];
+    const botId = `tbot_${room.code}_${idx}`;
+    const team = pickBalancedTeam(room);
+    room.players.set(botId, {
+      id: botId,
+      name: bot.name,
+      photoUrl: '',
+      score: 0,
+      streak: 0,
+      ready: true,
+      isHost: false,
+      connected: true,
+      answeredCurrent: false,
+      lastAnswerCorrect: null,
+      lastAnswerPoints: 0,
+      doubleActive: false,
+      pvpRating: bot.rating,
+      equippedFrame: bot.frame,
+      clanTag: bot.tag,
+      isBot: true,
+      eliminated: false,
+      eliminatedRound: null,
+      team,
       socket: null,
       answerIndex: null,
       answeredAt: null,
@@ -474,7 +711,7 @@ function advanceToNextRound(room: InternalRoom): void {
   broadcastRoom(room);
 
   const q = room.questions[room.currentRound - 1];
-  if (room.mode === 'royale' && q) {
+  if ((room.mode === 'royale' || room.mode === 'team') && q) {
     scheduleRoyaleBots(room, q, durationMs);
   }
 
@@ -618,7 +855,7 @@ async function startServer() {
 
   app.get('/api/packs', (_req, res) => {
     res.json({
-      currentWeek: 55,
+      currentWeek: 61,
       nextDropIso: getNextSundayMidnightIso(),
       packs: QUESTION_PACKS_META,
     });
@@ -695,9 +932,135 @@ async function startServer() {
     }
   });
 
-  // --- Quiz Studio Shared Decks Registry ---
+  app.post('/api/ai/generate-from-notes', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { notes?: unknown; title?: unknown; lang?: unknown };
+      const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 6000) : '';
+      const title = sanitizeText(body.title, 70, '');
+      const lang = sanitizeLang(body.lang);
+      if (notes.length < 40) {
+        res.status(400).json({ error: 'Please paste at least 40 characters of notes.' });
+        return;
+      }
+      const pack = await generateAiPackFromNotes(notes, title, lang);
+      res.json({ pack });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to generate pack from notes.';
+      console.error('AI notes-to-quiz error:', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // --- Ghost Challenge Async Duel Registry ---
+  app.post('/api/ghosts', (req, res) => {
+    const body = (req.body ?? {}) as {
+      creatorName?: unknown;
+      creatorClanTag?: unknown;
+      lang?: unknown;
+      questionIds?: unknown;
+      steps?: unknown;
+      finalPrize?: unknown;
+      prizeAmount?: unknown;
+      levelReached?: unknown;
+    };
+
+    const questionIds = Array.isArray(body.questionIds)
+      ? body.questionIds.filter((id): id is string => typeof id === 'string').slice(0, 15)
+      : [];
+    const rawSteps = Array.isArray(body.steps) ? body.steps.slice(0, 15) : [];
+
+    if (questionIds.length < 1 || rawSteps.length < 1) {
+      res.status(400).json({ error: 'Ghost run requires at least 1 recorded question.' });
+      return;
+    }
+
+    const steps: GhostStepRecord[] = rawSteps.map((s: unknown, idx: number) => {
+      const item = (s ?? {}) as Record<string, unknown>;
+      return {
+        questionId: typeof item.questionId === 'string' ? item.questionId : questionIds[idx] || '',
+        correct: Boolean(item.correct),
+        elapsedSec: Math.max(0.2, Math.min(60, Number(item.elapsedSec) || 5)),
+        cumulativeScore: Math.max(0, Math.round(Number(item.cumulativeScore) || 0)),
+      };
+    });
+
+    const code = generateRoomCode('GH');
+    const ghost: GhostChallengeRun = {
+      code,
+      creatorName: sanitizeText(body.creatorName, 36, 'Challenger'),
+      creatorClanTag: sanitizeClanTag(body.creatorClanTag),
+      mode: 'solo',
+      questionIds,
+      steps,
+      prizeAmount: Math.max(0, Math.round(Number(body.prizeAmount ?? body.finalPrize) || 0)),
+      levelReached: Math.max(0, Math.min(15, Math.round(Number(body.levelReached) || 0))),
+      createdAt: new Date().toISOString(),
+    };
+
+    if (ghostChallengesStore.size >= 300) {
+      const oldest = ghostChallengesStore.keys().next().value;
+      if (oldest) ghostChallengesStore.delete(oldest);
+    }
+    ghostChallengesStore.set(code, ghost);
+    res.json({ ghost });
+  });
+
+  app.get('/api/ghosts/:code', (req, res) => {
+    const code = String(req.params.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+    const ghost = ghostChallengesStore.get(code);
+    if (!ghost) {
+      res.status(404).json({ error: 'Ghost challenge not found or expired.' });
+      return;
+    }
+    res.json({ ghost });
+  });
+
+  // --- Quiz Studio & Community Shared Decks Registry ---
+  app.get('/api/shared-decks', (req, res) => {
+    const catFilter = typeof req.query.category === 'string' ? req.query.category.toLowerCase() : 'all';
+    const qFilter = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+
+    const summaries: CommunityDeckSummary[] = [];
+    for (const [shareCode, entry] of sharedDecksStore.entries()) {
+      if (catFilter !== 'all' && entry.pack.accentTag !== catFilter) continue;
+      if (qFilter) {
+        const hay = `${entry.pack.title.vi} ${entry.pack.title.en} ${entry.authorName} ${shareCode}`.toLowerCase();
+        if (!hay.includes(qFilter)) continue;
+      }
+      summaries.push({
+        shareCode,
+        title: entry.pack.title,
+        description: entry.pack.description,
+        accentTag: entry.pack.accentTag,
+        questionCount: entry.pack.questionCount,
+        authorName: entry.authorName,
+        likes: entry.likes,
+        createdAt: entry.createdAt,
+        isFeatured: entry.isFeatured,
+      });
+    }
+
+    summaries.sort((a, b) => b.likes - a.likes || b.createdAt.localeCompare(a.createdAt));
+    res.json({ decks: summaries.slice(0, 40) });
+  });
+
+  app.post('/api/shared-decks/:code/like', (req, res) => {
+    const code = String(req.params.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+    const entry = sharedDecksStore.get(code);
+    if (!entry) {
+      res.status(404).json({ error: 'Shared deck not found.' });
+      return;
+    }
+    entry.likes += 1;
+    res.json({ shareCode: code, likes: entry.likes });
+  });
+
   app.post('/api/shared-decks', (req, res) => {
-    const body = (req.body ?? {}) as { pack?: QuestionPackFull; requestedCode?: unknown };
+    const body = (req.body ?? {}) as {
+      pack?: QuestionPackFull;
+      requestedCode?: unknown;
+      authorName?: unknown;
+    };
     const incomingPack = body.pack;
     if (!incomingPack || !Array.isArray(incomingPack.questions) || incomingPack.questions.length < 5) {
       res.status(400).json({ error: 'Deck must contain between 5 and 15 valid questions.' });
@@ -738,18 +1101,25 @@ async function startServer() {
       const firstKey = sharedDecksStore.keys().next().value;
       if (firstKey) sharedDecksStore.delete(firstKey);
     }
-    sharedDecksStore.set(shareCode, storedPack);
+    const authorName = sanitizeText(body.authorName, 36, 'Quiz Creator');
+    sharedDecksStore.set(shareCode, {
+      pack: storedPack,
+      authorName,
+      likes: 1,
+      isFeatured: false,
+      createdAt: new Date().toISOString(),
+    });
     res.json({ shareCode, pack: storedPack });
   });
 
   app.get('/api/shared-decks/:code', (req, res) => {
     const code = String(req.params.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
-    const pack = sharedDecksStore.get(code);
-    if (!pack) {
+    const entry = sharedDecksStore.get(code);
+    if (!entry) {
       res.status(404).json({ error: 'Shared deck code not found.' });
       return;
     }
-    res.json({ pack });
+    res.json({ pack: entry.pack, authorName: entry.authorName, likes: entry.likes });
   });
 
   app.get('/api/rooms', (_req, res) => {
@@ -762,7 +1132,12 @@ async function startServer() {
           mode: room.mode,
           hostName: host?.name ?? 'Host',
           playerCount: Array.from(room.players.values()).filter((p) => p.connected).length,
-          maxPlayers: room.mode === 'royale' ? MAX_PLAYERS_ROYALE : MAX_PLAYERS_CLASSIC,
+          maxPlayers:
+            room.mode === 'royale'
+              ? MAX_PLAYERS_ROYALE
+              : room.mode === 'team'
+                ? MAX_PLAYERS_TEAM
+                : MAX_PLAYERS_CLASSIC,
           spectatorCount: room.spectators.size,
           totalRounds: room.totalRounds,
           lang: room.lang,
@@ -861,6 +1236,74 @@ async function startServer() {
         rooms.set(code, royaleRoom);
         socketMeta.set(ws, { roomCode: code, playerId });
         advanceToNextRound(royaleRoom);
+        return;
+      }
+
+      if (type === 'start_instant_team') {
+        removeFromQuickQueue(ws, true);
+        removePlayerFromRoom(ws);
+        const playerId = sanitizeText(msg.playerId, 64, `guest_${Math.random().toString(36).slice(2, 9)}`);
+        const playerName = sanitizeText(msg.playerName, 40, 'Challenger');
+        const photoUrl = sanitizeText(msg.photoUrl, 400, '');
+        const pvpRating = sanitizeRating(msg.pvpRating);
+        const equippedFrame = sanitizeFrame(msg.equippedFrame);
+        const clanTag = sanitizeClanTag(msg.clanTag);
+        const lang = sanitizeLang(msg.lang);
+
+        const code = generateRoomCode('TM');
+        const humanPlayer: InternalPlayer = {
+          id: playerId,
+          name: playerName,
+          photoUrl,
+          score: 0,
+          streak: 0,
+          ready: true,
+          isHost: true,
+          connected: true,
+          answeredCurrent: false,
+          lastAnswerCorrect: null,
+          lastAnswerPoints: 0,
+          doubleActive: false,
+          pvpRating,
+          equippedFrame,
+          clanTag,
+          isBot: false,
+          eliminated: false,
+          eliminatedRound: null,
+          team: 'gold',
+          socket: ws,
+          answerIndex: null,
+          answeredAt: null,
+          lastEmoteAt: 0,
+        };
+
+        const teamRoom: InternalRoom = {
+          code,
+          mode: 'team',
+          isPublic: false,
+          isRanked: false,
+          potGold: 320,
+          suddenSaveNotice: false,
+          hostId: playerId,
+          status: 'waiting',
+          totalRounds: 8,
+          currentRound: 0,
+          lang,
+          packId: 'all',
+          questions: selectMatchQuestions('all', 8),
+          players: new Map([[playerId, humanPlayer]]),
+          spectators: new Map(),
+          roundEndsAt: null,
+          roundTimer: null,
+          revealTimer: null,
+          botTimers: [],
+          createdAt: Date.now(),
+        };
+
+        fillTeamBots(teamRoom);
+        rooms.set(code, teamRoom);
+        socketMeta.set(ws, { roomCode: code, playerId });
+        advanceToNextRound(teamRoom);
         return;
       }
 
@@ -998,18 +1441,21 @@ async function startServer() {
         const pvpRating = sanitizeRating(msg.pvpRating);
         const equippedFrame = sanitizeFrame(msg.equippedFrame);
         const clanTag = sanitizeClanTag(msg.clanTag);
-        const mode = msg.mode === 'royale' ? 'royale' : 'classic';
+        const mode: 'classic' | 'royale' | 'team' =
+          msg.mode === 'royale' ? 'royale' : msg.mode === 'team' ? 'team' : 'classic';
         const totalRounds =
           mode === 'royale'
             ? 12
-            : msg.totalRounds === 5 || msg.totalRounds === 10 || msg.totalRounds === 15
-              ? msg.totalRounds
-              : 10;
+            : mode === 'team'
+              ? 8
+              : msg.totalRounds === 5 || msg.totalRounds === 10 || msg.totalRounds === 15
+                ? msg.totalRounds
+                : 10;
         const isPublic = Boolean(msg.isPublic);
         const lang = sanitizeLang(msg.lang);
         const packId = sanitizeText(msg.packId, 40, 'all');
 
-        const code = generateRoomCode(mode === 'royale' ? 'BR' : '');
+        const code = generateRoomCode(mode === 'royale' ? 'BR' : mode === 'team' ? 'TM' : '');
         const hostPlayer: InternalPlayer = {
           id: playerId,
           name: playerName,
@@ -1029,6 +1475,7 @@ async function startServer() {
           isBot: false,
           eliminated: false,
           eliminatedRound: null,
+          team: mode === 'team' ? 'gold' : undefined,
           socket: ws,
           answerIndex: null,
           answeredAt: null,
@@ -1040,7 +1487,7 @@ async function startServer() {
           mode,
           isPublic,
           isRanked: false,
-          potGold: mode === 'royale' ? 500 : 0,
+          potGold: mode === 'royale' ? 500 : mode === 'team' ? 320 : 0,
           suddenSaveNotice: false,
           hostId: playerId,
           status: 'waiting',
@@ -1099,7 +1546,12 @@ async function startServer() {
           return;
         }
 
-        const maxPlayers = room.mode === 'royale' ? MAX_PLAYERS_ROYALE : MAX_PLAYERS_CLASSIC;
+        const maxPlayers =
+          room.mode === 'royale'
+            ? MAX_PLAYERS_ROYALE
+            : room.mode === 'team'
+              ? MAX_PLAYERS_TEAM
+              : MAX_PLAYERS_CLASSIC;
         if (room.players.size >= maxPlayers) {
           sendError(ws, 'ROOM_FULL');
           return;
@@ -1124,6 +1576,7 @@ async function startServer() {
           isBot: false,
           eliminated: false,
           eliminatedRound: null,
+          team: room.mode === 'team' ? pickBalancedTeam(room) : undefined,
           socket: ws,
           answerIndex: null,
           answeredAt: null,
@@ -1182,6 +1635,14 @@ async function startServer() {
           broadcastEmote(room, { id: spec.id, name: `${spec.name} (Spec)` }, emoteId);
           return;
         }
+        if (type === 'send_chat') {
+          const chatId = msg.chatId as QuickChatId;
+          const now = Date.now();
+          if (!VALID_QUICK_CHATS.includes(chatId) || now - spec.lastEmoteAt < 1100) return;
+          spec.lastEmoteAt = now;
+          broadcastChat(room, { id: spec.id, name: `${spec.name} (Spec)` }, chatId);
+          return;
+        }
         if (type === 'leave_room') {
           removePlayerFromRoom(ws);
           return;
@@ -1201,6 +1662,25 @@ async function startServer() {
         if (!VALID_EMOTES.includes(emoteId) || now - player.lastEmoteAt < 1100) return;
         player.lastEmoteAt = now;
         broadcastEmote(room, player, emoteId);
+        return;
+      }
+
+      if (type === 'send_chat') {
+        const chatId = msg.chatId as QuickChatId;
+        const now = Date.now();
+        if (!VALID_QUICK_CHATS.includes(chatId) || now - player.lastEmoteAt < 1100) return;
+        player.lastEmoteAt = now;
+        broadcastChat(room, player, chatId, player.team);
+        return;
+      }
+
+      if (type === 'switch_team' && room.mode === 'team' && room.status === 'waiting') {
+        const targetTeam: TeamSide = player.team === 'gold' ? 'blue' : 'gold';
+        const targetCount = Array.from(room.players.values()).filter((p) => p.team === targetTeam).length;
+        if (targetCount < 2) {
+          player.team = targetTeam;
+          broadcastRoom(room);
+        }
         return;
       }
 
@@ -1230,6 +1710,8 @@ async function startServer() {
         }
         if (room.mode === 'royale') {
           fillRoyaleBots(room);
+        } else if (room.mode === 'team') {
+          fillTeamBots(room);
         }
         advanceToNextRound(room);
         return;

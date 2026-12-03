@@ -288,3 +288,140 @@ Return JSON with:
     funFact: String(parsed.funFact ?? '').trim().slice(0, 280),
   };
 }
+
+export async function generateAiPackFromNotes(
+  notesRaw: string,
+  titleHint: string,
+  lang: Language
+): Promise<QuestionPackFull> {
+  const notes = notesRaw.trim().slice(0, 6000);
+  if (notes.length < 40) {
+    throw new Error('Please paste at least 40 characters of study notes or text.');
+  }
+
+  const ai = getAiClient();
+  const targetLangName = LANG_NAMES[lang] ?? 'Vietnamese';
+  const safeTitleHint = titleHint.trim().slice(0, 70);
+
+  const prompt = `You are a master trivia quiz designer. Convert the following study notes / reference passage into a 15-question "Who Wants to Be a Millionaire" trivia pack written naturally in ${targetLangName}.
+${safeTitleHint ? `Preferred pack title: "${safeTitleHint}".` : ''}
+
+SOURCE NOTES:
+"""
+${notes}
+"""
+
+Requirements:
+- Base EVERY question strictly on facts present in (or directly implied by) the source notes above.
+- Generate EXACTLY 15 unique multiple-choice questions (Q1-5 difficulty 1, Q6-10 difficulty 2, Q11-15 difficulty 3).
+- Each question must have EXACTLY 4 plausible distinct options and a valid correctIndex (0, 1, 2, or 3), balanced across 0-3.
+- Include a concise hint and a clear 1-sentence explanation referencing the note content.
+- Pick category and accentTag from: science, history, geography, culture, sports, technology, nature, literature.`;
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: prompt,
+    config: {
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          packTitle: { type: Type.STRING },
+          packDescription: { type: Type.STRING },
+          accentTag: { type: Type.STRING },
+          questions: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                category: { type: Type.STRING },
+                difficulty: { type: Type.INTEGER },
+                text: { type: Type.STRING },
+                options: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                correctIndex: { type: Type.INTEGER },
+                hint: { type: Type.STRING },
+                explanation: { type: Type.STRING },
+              },
+              required: ['category', 'difficulty', 'text', 'options', 'correctIndex', 'hint', 'explanation'],
+            },
+          },
+        },
+        required: ['packTitle', 'packDescription', 'accentTag', 'questions'],
+      },
+    },
+  });
+
+  const jsonStr = (response.text ?? '').trim();
+  if (!jsonStr) {
+    throw new Error('Model returned an empty response.');
+  }
+
+  let parsed: RawGeneratedPack;
+  try {
+    parsed = JSON.parse(jsonStr) as RawGeneratedPack;
+  } catch {
+    throw new Error('Failed to parse generated study pack JSON.');
+  }
+
+  if (!Array.isArray(parsed.questions) || parsed.questions.length < 8) {
+    throw new Error('Generated study pack did not contain enough valid questions.');
+  }
+
+  const packId = `ai-notes-${Date.now().toString(36).slice(-6)}`;
+  const questions: Question[] = parsed.questions.slice(0, 15).map((raw, idx) => {
+    const cleanOpts = (Array.isArray(raw.options) ? raw.options : [])
+      .map((o) => String(o ?? '').trim().slice(0, 120))
+      .filter(Boolean);
+    while (cleanOpts.length < 4) {
+      cleanOpts.push(`Option ${cleanOpts.length + 1}`);
+    }
+    const fourOpts: [string, string, string, string] = [
+      cleanOpts[0],
+      cleanOpts[1],
+      cleanOpts[2],
+      cleanOpts[3],
+    ];
+    const diff: DifficultyTier = idx < 5 ? 1 : idx < 10 ? 2 : 3;
+    const correctIndex = (
+      Number.isInteger(raw.correctIndex) && raw.correctIndex >= 0 && raw.correctIndex <= 3
+        ? raw.correctIndex
+        : 0
+    ) as 0 | 1 | 2 | 3;
+
+    return {
+      id: `${packId}-q${idx + 1}`,
+      packId,
+      category: sanitizeCategory(raw.category),
+      difficulty: diff,
+      text: wrapMultiLang(String(raw.text ?? '').trim().slice(0, 260)),
+      options: wrapMultiLangOptions(fourOpts),
+      correctIndex,
+      hint: wrapMultiLang(String(raw.hint ?? '').trim().slice(0, 200)),
+      explanation: wrapMultiLang(String(raw.explanation ?? '').trim().slice(0, 320)),
+    };
+  });
+
+  const cleanTitle = (safeTitleHint || parsed.packTitle || 'Study Notes Quiz').trim().slice(0, 70);
+  const cleanDesc = (parsed.packDescription || 'Generated from study notes').trim().slice(0, 180);
+  const approxKb = Math.max(8, Math.round(JSON.stringify(questions).length / 1024));
+
+  return {
+    id: packId,
+    weekNumber: 61,
+    isCore: false,
+    isNew: true,
+    isCustomAi: true,
+    releasedAt: new Date().toISOString().slice(0, 10),
+    questionCount: questions.length,
+    sizeKb: approxKb,
+    title: wrapMultiLang(cleanTitle),
+    description: wrapMultiLang(cleanDesc),
+    accentTag: sanitizeCategory(parsed.accentTag),
+    questions,
+  };
+}
+

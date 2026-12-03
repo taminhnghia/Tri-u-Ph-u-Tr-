@@ -9,6 +9,7 @@ import type {
 } from '../types/game.ts';
 import { EXTENDED_QUESTIONS } from './questionsExtended.ts';
 import { WAVE3_QUESTIONS } from './questionsWave3.ts';
+import { WAVE4_PACKS_META, WAVE4_QUESTIONS } from './questionsWave4.ts';
 
 export const ASSETS = {
   studioStage: '/src/assets/images/studio_arena_stage_1796226349602.jpg',
@@ -346,6 +347,7 @@ export const QUESTION_PACKS_META: QuestionPackMeta[] = [
       es: 'Paradojas de probabilidad, Claude Shannon, agujeros negros, ajedrez y epopeyas antiguas.',
     },
   },
+  ...WAVE4_PACKS_META,
 ];
 
 const BASE_QUESTIONS: Question[] = [
@@ -1757,6 +1759,7 @@ export const ALL_QUESTIONS: Question[] = [
   ...BASE_QUESTIONS,
   ...EXTENDED_QUESTIONS,
   ...WAVE3_QUESTIONS,
+  ...WAVE4_QUESTIONS,
 ];
 
 export function getQuestionsForPacks(packIds: string[]): Question[] {

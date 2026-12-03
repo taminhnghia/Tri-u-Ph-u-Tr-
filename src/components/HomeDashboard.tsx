@@ -12,6 +12,7 @@ import {
   Gauge,
   Globe,
   History,
+  Infinity as InfinityIcon,
   Loader2,
   LogOut,
   Mic,
@@ -25,6 +26,7 @@ import {
   Smartphone,
   Sparkles,
   Swords,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -81,6 +83,8 @@ interface HomeDashboardProps {
   onStartDaily: () => void;
   onStartBlitz: () => void;
   onStartBoss: () => void;
+  onStartTournament: () => void;
+  onStartEndless: () => void;
   onStartInstantRoyale: () => void;
   onDailyCheckIn: () => void;
   onClaimDailyQuest: (quest: DailyQuestDefinition) => void;
@@ -131,6 +135,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onStartDaily,
   onStartBlitz,
   onStartBoss,
+  onStartTournament,
+  onStartEndless,
   onStartInstantRoyale,
   onDailyCheckIn,
   onClaimDailyQuest,
@@ -242,6 +248,57 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       victoryTitle: 'Tarjeta de Victoria PNG',
       victorySub: 'Exporta tu tarjeta 1200×630 en alta calidad',
       voiceSpeedTitle: 'Velocidad de Voz MC',
+    },
+  }[lang];
+
+  const w4 = {
+    vi: {
+      cupTag: '8 Tuyển Thủ · 3 Vòng Loại Trực Tiếp',
+      cupTitle: 'Cúp Triệu Phú 8P',
+      cupDesc: 'Đấu nhánh Tứ Kết → Bán Kết → Chung Kết để nâng Cúp vàng, kiếm +600 Gold và +220 Season XP.',
+      cupBtn: 'Vào Giải Đấu',
+      cupCount: 'cúp',
+      endlessTag: '1 Mạng Vô Tận · Xếp Thứ Tự 15s',
+      endlessTitle: 'Vô Tận & Bấm Nhanh Ghế Nóng',
+      endlessDesc: 'Chinh phục chuỗi câu hỏi không giới hạn 1 mạng duy nhất hoặc thử phản xạ Xếp Thứ Tự 15 giây nhận vật phẩm.',
+      endlessBtn: 'Thử Thách Ngay',
+      endlessBest: 'Chuỗi cao nhất',
+    },
+    en: {
+      cupTag: '8 Players · 3-Round Knockout Bracket',
+      cupTitle: '8-Player Millionaire Cup',
+      cupDesc: 'Climb Quarterfinals → Semifinals → Grand Final to hoist the trophy and earn +600 Gold & +220 XP.',
+      cupBtn: 'Enter Cup',
+      cupCount: 'cups',
+      endlessTag: '1-Life Sudden Death · 15s Fastest Finger',
+      endlessTitle: 'Endless & Fastest Finger',
+      endlessDesc: 'Push an unlimited sudden-death trivia streak or solve 15-second Fastest Finger puzzles for item drops.',
+      endlessBtn: 'Play Arcade',
+      endlessBest: 'Best streak',
+    },
+    ja: {
+      cupTag: '8人トーナメント・3回戦ノックアウト',
+      cupTitle: '8人ミリオネア杯',
+      cupDesc: '準々決勝→準決勝→決勝を勝ち抜き、優勝カップと+600 Gold・+220 XPを獲得しよう。',
+      cupBtn: '大会に参加',
+      cupCount: '冠',
+      endlessTag: '1ライフ無限・15秒早押し並べ替え',
+      endlessTitle: 'エンドレス＆早押し並べ替え',
+      endlessDesc: '1ミス終了の無限サドンデス、または15秒並べ替えパズルで戦略アイテムを獲得。',
+      endlessBtn: '挑戦する',
+      endlessBest: '最高連続',
+    },
+    es: {
+      cupTag: '8 Jugadores · Eliminación de 3 Rondas',
+      cupTitle: 'Copa Millonario 8P',
+      cupDesc: 'Supera Cuartos → Semifinales → Gran Final para ganar la copa, +600 Oro y +220 XP.',
+      cupBtn: 'Entrar a la Copa',
+      cupCount: 'copas',
+      endlessTag: '1 Vida Infinito · Dedo Más Rápido 15s',
+      endlessTitle: 'Infinito y Dedo Más Rápido',
+      endlessDesc: 'Supera tu racha infinita a 1 vida o resuelve retos de orden en 15s para ganar objetos.',
+      endlessBtn: 'Jugar Arcade',
+      endlessBest: 'Mejor racha',
     },
   }[lang];
 
@@ -680,6 +737,62 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             >
               <Crown className="w-3.5 h-3.5" />
               {w3.bossBtn}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Championship & Arcade Row: 8-Player Tournament Cup + Endless / Fastest Finger */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+        <div className="rounded-2xl bg-[#0E1A30] border border-[#E5B84B]/35 p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#F2C964] inline-flex items-center gap-1.5">
+                <Trophy className="w-4 h-4" />
+                {w4.cupTag}
+              </span>
+              <span className="font-mono-num text-slate-300">
+                <strong className="text-[#F2C964]">{profile.tournamentCups ?? 0}</strong> {w4.cupCount}
+              </span>
+            </div>
+            <h2 className="font-display font-bold text-lg text-white">{w4.cupTitle}</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">{w4.cupDesc}</p>
+          </div>
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-xs text-[#F2C964] font-mono-num font-semibold">+600 Gold · +220 XP</span>
+            <button
+              onClick={onStartTournament}
+              className="min-h-[42px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              {w4.cupBtn}
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-[#0E1A30] border border-cyan-400/35 p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-cyan-300 inline-flex items-center gap-1.5">
+                <InfinityIcon className="w-4 h-4" />
+                {w4.endlessTag}
+              </span>
+              <span className="font-mono-num text-slate-300">
+                {w4.endlessBest}:{' '}
+                <strong className="text-cyan-300">{profile.endlessBestStreak ?? 0}</strong>
+              </span>
+            </div>
+            <h2 className="font-display font-bold text-lg text-white">{w4.endlessTitle}</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">{w4.endlessDesc}</p>
+          </div>
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-xs text-emerald-300 font-mono-num font-semibold">Sudden Death · +1 Item Drop</span>
+            <button
+              onClick={onStartEndless}
+              className="min-h-[42px] px-4 rounded-xl bg-cyan-400 text-[#060D1C] font-bold text-xs hover:bg-cyan-300 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <InfinityIcon className="w-3.5 h-3.5" />
+              {w4.endlessBtn}
             </button>
           </div>
         </div>

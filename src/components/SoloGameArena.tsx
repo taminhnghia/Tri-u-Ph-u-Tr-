@@ -18,14 +18,20 @@ import {
   LogOut,
   ChevronRight,
   ListOrdered,
+  Ghost,
+  Link2,
+  Copy,
 } from 'lucide-react';
 import { AiExplainCard } from './AiExplainCard.tsx';
+import { QuestionVisual } from './QuestionVisual.tsx';
 import { ASSETS, PRIZE_LADDER, build15QuestionRun } from '../data/questions.ts';
 import { TRANSLATIONS } from '../data/i18n.ts';
 import { loadRecentQuestionIds, recordSeenQuestionIds } from '../lib/offlineStorage.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import { voiceNarrator } from '../lib/voiceNarrator.ts';
 import type {
+  GhostChallengeRun,
+  GhostStepRecord,
   ItemType,
   Language,
   LifelineType,
@@ -38,6 +44,9 @@ interface SoloGameArenaProps {
   lang: Language;
   mode?: 'solo' | 'daily' | 'practice';
   presetQuestions?: Question[];
+  ghostChallenge?: GhostChallengeRun | null;
+  playerName?: string;
+  playerClanTag?: string;
   questionPool: Question[];
   categoryFilter?: QuestionCategory | 'all';
   inventory: PlayerInventory;
@@ -78,6 +87,9 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
   lang,
   mode = 'solo',
   presetQuestions,
+  ghostChallenge = null,
+  playerName = 'Challenger',
+  playerClanTag = '',
   questionPool,
   categoryFilter = 'all',
   inventory,
@@ -132,8 +144,15 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
   const [phoneModal, setPhoneModal] = useState<{ dialing: boolean; message: string } | null>(null);
   const [showMobileLadder, setShowMobileLadder] = useState(false);
 
+  // Ghost Challenge tracking & link creation
+  const [ghostSteps, setGhostSteps] = useState<GhostStepRecord[]>([]);
+  const [ghostShareUrl, setGhostShareUrl] = useState<string>('');
+  const [ghostCreating, setGhostCreating] = useState(false);
+  const [ghostCopied, setGhostCopied] = useState(false);
+
   const lockTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reportedRef = useRef(false);
+  const questionStartMsRef = useRef<number>(Date.now());
 
   const currentQuestion = questions[currentIndex];
   const currentLevelInfo = PRIZE_LADDER[Math.min(currentIndex, PRIZE_LADDER.length - 1)];
@@ -287,6 +306,9 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
     recordSeenQuestionIds([currentQuestion.id]);
 
     lockTimeoutRef.current = setTimeout(() => {
+      const elapsedSec = Number(
+        Math.min(QUESTION_SECONDS, Math.max(0.4, (Date.now() - questionStartMsRef.current) / 1000)).toFixed(1)
+      );
       const isCorrect = selectedOption === currentQuestion.correctIndex;
       if (isCorrect) {
         onQuestionResult?.(currentQuestion, true, selectedOption);
@@ -295,6 +317,11 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
         const nextStreak = streak + 1;
         const nextMaxStreak = Math.max(maxStreak, nextStreak);
         const nextSpeedCount = speedBonusCount + (earnedSpeed ? 1 : 0);
+        const cumulativeScore = PRIZE_LADDER[Math.min(currentIndex, PRIZE_LADDER.length - 1)].amount;
+        setGhostSteps((prev) => [
+          ...prev,
+          { questionId: currentQuestion.id, correct: true, elapsedSec, cumulativeScore },
+        ]);
         setStreak(nextStreak);
         setMaxStreak(nextMaxStreak);
         setLastSpeedBonus(earnedSpeed);
@@ -323,6 +350,10 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
         setPhase('ANSWERING');
       } else {
         onQuestionResult?.(currentQuestion, false, selectedOption);
+        setGhostSteps((prev) => [
+          ...prev,
+          { questionId: currentQuestion.id, correct: false, elapsedSec, cumulativeScore: safeGuaranteedPrize },
+        ]);
         setStreak(0);
         setLastSpeedBonus(false);
         soundEngine.playWrong();
@@ -348,6 +379,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
     setShieldNotice(false);
     setAudiencePoll(null);
     setPhoneModal(null);
+    questionStartMsRef.current = Date.now();
     setPhase('ANSWERING');
   };
 
@@ -390,6 +422,46 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
     setHintVisible(false);
     setAudiencePoll(null);
     setPhoneModal(null);
+    setGhostSteps([]);
+    setGhostShareUrl('');
+    setGhostCopied(false);
+    questionStartMsRef.current = Date.now();
+  };
+
+  const handleCreateGhostLink = async () => {
+    if (!isOnline || ghostCreating || ghostSteps.length === 0) return;
+    setGhostCreating(true);
+    try {
+      const res = await fetch('/api/ghosts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          creatorName: playerName,
+          creatorClanTag: playerClanTag,
+          lang,
+          questionIds: questions.map((q) => q.id),
+          steps: ghostSteps,
+          finalPrize: finalSummary.prize,
+          levelReached: finalSummary.level,
+        }),
+      });
+      if (!res.ok) throw new Error('Failed to create ghost challenge');
+      const data = (await res.json()) as { ghost?: GhostChallengeRun };
+      if (data.ghost?.code) {
+        const shareUrl = `${window.location.origin}${window.location.pathname}?ghost=${data.ghost.code}`;
+        setGhostShareUrl(shareUrl);
+        try {
+          await navigator.clipboard.writeText(shareUrl);
+          setGhostCopied(true);
+        } catch {
+          setGhostCopied(false);
+        }
+      }
+    } catch (err) {
+      console.warn('Ghost link creation failed:', err);
+    } finally {
+      setGhostCreating(false);
+    }
   };
 
   // --- Lifelines ---
@@ -689,11 +761,55 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
               </div>
             </div>
 
+            {/* Ghost Rival Live Comparison HUD */}
+            {ghostChallenge && (
+              <div className="rounded-xl bg-[#10203A] border border-violet-400/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-violet-200 font-semibold">
+                  <Ghost className="w-4 h-4 text-violet-300 shrink-0" />
+                  <span>
+                    Ghost Rival:{' '}
+                    {ghostChallenge.creatorClanTag ? `[${ghostChallenge.creatorClanTag}] ` : ''}
+                    {ghostChallenge.creatorName}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 font-mono-num text-slate-300">
+                  <span>
+                    {lang === 'vi' ? 'Mốc Ghost' : 'Ghost Best'}:{' '}
+                    <strong className="text-[#F2C964]">{ghostChallenge.levelReached}/15</strong>
+                  </span>
+                  {ghostChallenge.steps[currentIndex] && (
+                    <>
+                      <span className="text-slate-600">·</span>
+                      <span>
+                        Q{currentIndex + 1}:{' '}
+                        <strong
+                          className={
+                            ghostChallenge.steps[currentIndex].correct
+                              ? 'text-emerald-300'
+                              : 'text-rose-400'
+                          }
+                        >
+                          {ghostChallenge.steps[currentIndex].correct ? '✓' : '✗'}{' '}
+                          {ghostChallenge.steps[currentIndex].elapsedSec}s
+                        </strong>
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Question Stage Card */}
             <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-7">
               <h2 className="text-lg sm:text-2xl font-display font-bold text-white leading-snug">
                 {currentQuestion.text[lang]}
               </h2>
+
+              {currentQuestion.visual && (
+                <div className="mt-4">
+                  <QuestionVisual visual={currentQuestion.visual} />
+                </div>
+              )}
 
               {hintVisible && (
                 <div className="mt-4 pt-4 border-t border-white/10 flex items-start gap-2.5 text-sm text-[#F8E2A0]">
@@ -1137,6 +1253,70 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Ghost Duel Result Comparison */}
+            {ghostChallenge && (
+              <div className="rounded-xl bg-[#060D1C] border border-violet-400/35 px-4 py-3 text-xs space-y-1">
+                <div className="font-semibold text-violet-200 flex items-center justify-center gap-1.5">
+                  <Ghost className="w-4 h-4" />
+                  {finalSummary.level > ghostChallenge.levelReached ||
+                  (finalSummary.level === ghostChallenge.levelReached &&
+                    finalSummary.prize >= ghostChallenge.prizeAmount)
+                    ? lang === 'vi'
+                      ? `Bạn đã đánh bại Bóng của ${ghostChallenge.creatorName}!`
+                      : `You beat ${ghostChallenge.creatorName}'s Ghost!`
+                    : lang === 'vi'
+                      ? `Bóng của ${ghostChallenge.creatorName} vẫn dẫn trước (${ghostChallenge.levelReached}/15)!`
+                      : `${ghostChallenge.creatorName}'s Ghost stays ahead (${ghostChallenge.levelReached}/15)!`}
+                </div>
+                <div className="text-slate-400 font-mono-num">
+                  {ghostChallenge.creatorName}: {ghostChallenge.levelReached}/15 ·{' '}
+                  {formatCurrency(ghostChallenge.prizeAmount, lang)}
+                </div>
+              </div>
+            )}
+
+            {/* Create Async Ghost Challenge Link */}
+            {!ghostChallenge && mode === 'solo' && isOnline && ghostSteps.length > 0 && (
+              <div className="space-y-2">
+                {!ghostShareUrl ? (
+                  <button
+                    onClick={handleCreateGhostLink}
+                    disabled={ghostCreating}
+                    className="w-full min-h-[42px] px-4 rounded-xl border border-violet-400/40 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    <Link2 className="w-4 h-4" />
+                    {ghostCreating
+                      ? lang === 'vi'
+                        ? 'Đang tạo link Đấu Bóng...'
+                        : 'Creating Ghost Link...'
+                      : lang === 'vi'
+                        ? 'Tạo Link Đấu Bóng (?ghost=) thách bạn bè'
+                        : 'Create Ghost Duel Link for Friends'}
+                  </button>
+                ) : (
+                  <div className="rounded-xl bg-[#060D1C] border border-violet-400/40 p-3 flex items-center justify-between gap-2 text-left">
+                    <span className="text-[11px] font-mono-num text-violet-200 truncate">
+                      {ghostShareUrl}
+                    </span>
+                    <button
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(ghostShareUrl);
+                          setGhostCopied(true);
+                        } catch {
+                          // ignore clipboard error
+                        }
+                      }}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-violet-500/25 text-violet-100 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {ghostCopied ? (lang === 'vi' ? 'Đã chép' : 'Copied') : 'Copy'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-3">
               <button

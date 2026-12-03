@@ -140,6 +140,8 @@ service cloud.firestore {
           'equippedTheme',
           'equippedTitle',
           'defeatedBosses',
+          'tournamentCups',
+          'endlessBestStreak',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -178,6 +180,8 @@ service cloud.firestore {
           'equippedTheme',
           'equippedTitle',
           'defeatedBosses',
+          'tournamentCups',
+          'endlessBestStreak',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -216,6 +220,8 @@ service cloud.firestore {
         isValidStudioTheme(data.equippedTheme) &&
         isValidPlayerTitle(data.equippedTitle) &&
         isBoundedStringList(data.defeatedBosses, 15) &&
+        data.tournamentCups is int && data.tournamentCups >= 0 && data.tournamentCups <= 10000 &&
+        data.endlessBestStreak is int && data.endlessBestStreak >= 0 && data.endlessBestStreak <= 10000 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -237,6 +243,8 @@ service cloud.firestore {
           'royaleWins',
           'equippedTitle',
           'seasonLevel',
+          'tournamentCups',
+          'endlessBestStreak',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -256,6 +264,8 @@ service cloud.firestore {
           'royaleWins',
           'equippedTitle',
           'seasonLevel',
+          'tournamentCups',
+          'endlessBestStreak',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -275,6 +285,8 @@ service cloud.firestore {
         data.royaleWins is int && data.royaleWins >= 0 && data.royaleWins <= 100000 &&
         isValidPlayerTitle(data.equippedTitle) &&
         data.seasonLevel is int && data.seasonLevel >= 1 && data.seasonLevel <= 15 &&
+        data.tournamentCups is int && data.tournamentCups >= 0 && data.tournamentCups <= 10000 &&
+        data.endlessBestStreak is int && data.endlessBestStreak >= 0 && data.endlessBestStreak <= 10000 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -470,6 +482,8 @@ service cloud.firestore {
             'equippedTheme',
             'equippedTitle',
             'defeatedBosses',
+            'tournamentCups',
+            'endlessBestStreak',
             'updatedAt'
           ])
         );
@@ -514,6 +528,8 @@ service cloud.firestore {
             'royaleWins',
             'equippedTitle',
             'seasonLevel',
+            'tournamentCups',
+            'endlessBestStreak',
             'updatedAt'
           ])
         );

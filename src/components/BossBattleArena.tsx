@@ -12,6 +12,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { AiExplainCard } from './AiExplainCard.tsx';
+import { QuestionVisual } from './QuestionVisual.tsx';
 import { TRANSLATIONS } from '../data/i18n.ts';
 import { KNOWLEDGE_BOSSES } from '../data/progression.ts';
 import { ALL_QUESTIONS } from '../data/questions.ts';
@@ -694,6 +695,8 @@ export const BossBattleArena: React.FC<BossBattleArenaProps> = ({
         <h2 className="font-display font-bold text-lg sm:text-2xl text-white leading-snug">
           {currentQuestion.text[lang]}
         </h2>
+
+        {currentQuestion.visual && <QuestionVisual visual={currentQuestion.visual} />}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {currentQuestion.options[lang].map((opt, idx) => {

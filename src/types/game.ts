@@ -12,6 +12,12 @@ export type QuestionCategory =
 
 export type DifficultyTier = 1 | 2 | 3; // 1: Q1-5, 2: Q6-10, 3: Q11-15
 
+export type VisualSpec =
+  | { kind: 'flag'; code: string }
+  | { kind: 'geometry'; shape: 'pythagoras' | 'circle_pi' | 'hexagon' | 'cube_net' | 'golden_rect' | 'equilateral' | 'parallelogram' | 'cylinder' }
+  | { kind: 'chart'; title: string; bars: { label: string; value: number; accent?: boolean }[]; unit?: string }
+  | { kind: 'orbit'; highlightIndex: number };
+
 export interface Question {
   id: string;
   packId: string;
@@ -22,6 +28,7 @@ export interface Question {
   correctIndex: 0 | 1 | 2 | 3;
   hint: Record<Language, string>;
   explanation: Record<Language, string>;
+  visual?: VisualSpec;
 }
 
 export interface QuestionPackMeta {
@@ -77,11 +84,32 @@ export type PlayerTitleId =
 
 export type EmoteId = 'clap' | 'fire' | 'shock' | 'brain' | 'sweat' | 'crown';
 
+export type QuickChatId =
+  | 'nice_play'
+  | 'so_tense'
+  | 'trust_me'
+  | 'good_luck'
+  | 'team_go'
+  | 'hard_one'
+  | 'brilliant'
+  | 'rematch';
+
+export type TeamSide = 'gold' | 'blue';
+
 export interface RoomEmoteEvent {
   id: string;
   playerId: string;
   playerName: string;
   emoteId: EmoteId;
+  sentAt: number;
+}
+
+export interface RoomChatEvent {
+  id: string;
+  playerId: string;
+  playerName: string;
+  chatId: QuickChatId;
+  team?: TeamSide;
   sentAt: number;
 }
 
@@ -141,6 +169,8 @@ export interface UserProfileData extends PlayerInventory {
   equippedTheme: StudioThemeId;
   equippedTitle: PlayerTitleId;
   defeatedBosses: string[];
+  tournamentCups: number;
+  endlessBestStreak: number;
 }
 
 export interface LeaderboardEntryData {
@@ -159,6 +189,8 @@ export interface LeaderboardEntryData {
   royaleWins: number;
   equippedTitle: PlayerTitleId;
   seasonLevel: number;
+  tournamentCups: number;
+  endlessBestStreak: number;
 }
 
 export interface RewardDefinition {
@@ -211,6 +243,7 @@ export interface MultiplayerPlayer {
   isBot?: boolean;
   eliminated?: boolean;
   eliminatedRound?: number | null;
+  team?: TeamSide;
 }
 
 export interface RoomSpectator {
@@ -222,12 +255,13 @@ export type RoomStatus = 'waiting' | 'question' | 'reveal' | 'finished';
 
 export interface MultiplayerRoomState {
   code: string;
-  mode?: 'classic' | 'royale';
+  mode?: 'classic' | 'royale' | 'team';
   isPublic: boolean;
   isRanked?: boolean;
   potGold?: number;
   aliveCount?: number;
   suddenSaveNotice?: boolean;
+  teamScores?: { gold: number; blue: number };
   hostId: string;
   status: RoomStatus;
   totalRounds: number;
@@ -244,6 +278,7 @@ export interface MultiplayerRoomState {
     text: Record<Language, string>;
     options: Record<Language, [string, string, string, string]>;
     hint: Record<Language, string>;
+    visual?: VisualSpec;
   } | null;
   revealData: {
     correctIndex: number;
@@ -255,7 +290,7 @@ export interface MultiplayerRoomState {
 
 export interface PublicRoomSummary {
   code: string;
-  mode?: 'classic' | 'royale';
+  mode?: 'classic' | 'royale' | 'team';
   hostName: string;
   playerCount: number;
   maxPlayers: number;
@@ -341,7 +376,16 @@ export interface KnowledgeBossDef {
   quote: Record<Language, string>;
 }
 
-export type MatchHistoryMode = 'solo' | 'daily' | 'blitz' | 'boss' | 'pvp' | 'royale';
+export type MatchHistoryMode =
+  | 'solo'
+  | 'daily'
+  | 'blitz'
+  | 'boss'
+  | 'pvp'
+  | 'royale'
+  | 'tournament'
+  | 'endless'
+  | 'team';
 
 export interface MatchHistoryRecord {
   id: string;
@@ -354,4 +398,46 @@ export interface MatchHistoryRecord {
   result: 'win' | 'loss' | 'completed';
   detail: string;
   playedAt: string;
+}
+
+export interface GhostStepRecord {
+  questionId: string;
+  correct: boolean;
+  elapsedSec: number;
+  cumulativeScore: number;
+}
+
+export interface GhostChallengeRun {
+  code: string;
+  creatorName: string;
+  creatorClanTag?: string;
+  mode: 'solo';
+  questionIds: string[];
+  levelReached: number;
+  prizeAmount: number;
+  steps: GhostStepRecord[];
+  createdAt: string;
+}
+
+export interface FastestFingerPuzzle {
+  id: string;
+  prompt: Record<Language, string>;
+  items: {
+    id: string;
+    label: Record<Language, string>;
+    subValue: string;
+    rank: number; // 1..4 ascending order
+  }[];
+}
+
+export interface CommunityDeckSummary {
+  shareCode: string;
+  title: Record<Language, string>;
+  description: Record<Language, string>;
+  authorName: string;
+  accentTag: QuestionCategory;
+  questionCount: number;
+  likes: number;
+  isFeatured?: boolean;
+  createdAt: string;
 }

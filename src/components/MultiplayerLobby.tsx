@@ -7,11 +7,13 @@ import {
   Globe,
   Lock,
   LogOut,
+  MessageSquare,
   Mic,
   MicOff,
   Play,
   RefreshCw,
   Share2,
+  Shield,
   Skull,
   Sparkles,
   Swords,
@@ -19,6 +21,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { QuestionVisual } from './QuestionVisual.tsx';
 import {
   AVATAR_FRAMES,
   STUDIO_EMOTES,
@@ -34,6 +37,8 @@ import type {
   Language,
   MultiplayerRoomState,
   PublicRoomSummary,
+  QuickChatId,
+  RoomChatEvent,
   RoomEmoteEvent,
   UserProfileData,
 } from '../types/game.ts';
@@ -53,12 +58,34 @@ interface MultiplayerLobbyProps {
     scoreEarned: number,
     won: boolean,
     isRanked: boolean,
-    isRoyale?: boolean
+    isRoyale?: boolean,
+    isTeam?: boolean
   ) => void;
   onOpenVictoryCard?: () => void;
 }
 
 const LETTERS = ['A', 'B', 'C', 'D'] as const;
+
+const QUICK_CHAT_LABELS: Record<QuickChatId, Record<Language, string>> = {
+  nice_play: { vi: 'Hay quá!', en: 'Nice play!', ja: 'ナイス！', es: '¡Buena!' },
+  so_tense: { vi: 'Căng thật!', en: 'So tense!', ja: '熱い勝負！', es: '¡Qué tensión!' },
+  trust_me: { vi: 'Tin tôi đi!', en: 'Trust me!', ja: '任せて！', es: '¡Confía!' },
+  good_luck: { vi: 'Chúc may mắn!', en: 'Good luck!', ja: '健闘を祈る！', es: '¡Suerte!' },
+  team_go: { vi: 'Cố lên đội mình!', en: 'Let’s go team!', ja: 'チームで行こう！', es: '¡Vamos equipo!' },
+  hard_one: { vi: 'Câu này khó ghê!', en: 'Tough one!', ja: '難しいな！', es: '¡Qué difícil!' },
+  brilliant: { vi: 'Quá đỉnh!', en: 'Brilliant!', ja: '見事だ！', es: '¡Brillante!' },
+  rematch: { vi: 'Tái đấu nhé!', en: 'Rematch?', ja: 'もう一戦！', es: '¿Revancha?' },
+};
+const QUICK_CHAT_IDS: QuickChatId[] = [
+  'nice_play',
+  'so_tense',
+  'trust_me',
+  'team_go',
+  'hard_one',
+  'brilliant',
+  'good_luck',
+  'rematch',
+];
 
 export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   lang,
@@ -84,6 +111,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const [lastAttemptedCode, setLastAttemptedCode] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [liveEmotes, setLiveEmotes] = useState<RoomEmoteEvent[]>([]);
+  const [liveChats, setLiveChats] = useState<RoomChatEvent[]>([]);
   const myDivision = computePvpDivision(profile.pvpRating);
 
   const specCopy = {
@@ -96,6 +124,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
       waitingLobby: 'Đang chờ',
       watchInstead: 'Phòng đã bắt đầu — vào xem trực tiếp?',
       shareCard: 'Thẻ Chiến Thắng',
+      teamTitle: 'Đấu Đội 2v2',
+      teamSubtitle: 'Chia 2 phe Đội Vàng vs Đội Xanh (tự bù bot nếu thiếu). Tổng điểm đồng đội quyết định thắng bại!',
+      teamQuickBtn: 'Đấu 2v2 Ngay',
+      teamGold: 'Đội Vàng',
+      teamBlue: 'Đội Xanh',
+      switchTeam: 'Đổi đội',
+      quickChatLabel: 'Chat nhanh',
+      teamWins: 'Chiến thắng chung cuộc',
     },
     en: {
       watchLive: 'Watch Live',
@@ -106,6 +142,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
       waitingLobby: 'Waiting',
       watchInstead: 'Match already started — watch live instead?',
       shareCard: 'Victory Card',
+      teamTitle: '2v2 Team Arena',
+      teamSubtitle: 'Team Gold vs Team Blue (auto-fills smart bots if needed). Combined team score wins!',
+      teamQuickBtn: 'Instant 2v2',
+      teamGold: 'Team Gold',
+      teamBlue: 'Team Blue',
+      switchTeam: 'Switch Team',
+      quickChatLabel: 'Quick Chat',
+      teamWins: 'Winning Team',
     },
     ja: {
       watchLive: '観戦する',
@@ -116,6 +160,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
       waitingLobby: '待機中',
       watchInstead: '試合は開始済みです — ライブ観戦しますか？',
       shareCard: '勝利カード',
+      teamTitle: '2v2 チーム戦',
+      teamSubtitle: 'ゴールド隊 vs ブルー隊で合計スコア対決（人数不足時はボットが自動補充）。',
+      teamQuickBtn: '即2v2バトル',
+      teamGold: 'ゴールド隊',
+      teamBlue: 'ブルー隊',
+      switchTeam: 'チーム変更',
+      quickChatLabel: 'クイックチャット',
+      teamWins: '勝利チーム',
     },
     es: {
       watchLive: 'Ver en vivo',
@@ -126,11 +178,19 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
       waitingLobby: 'Esperando',
       watchInstead: 'La partida ya empezó — ¿ver en vivo?',
       shareCard: 'Tarjeta de Victoria',
+      teamTitle: 'Arena 2v2 Equipos',
+      teamSubtitle: 'Equipo Oro vs Equipo Azul (relleno automático con bots). ¡Gana el puntaje combinado!',
+      teamQuickBtn: '2v2 Rápido',
+      teamGold: 'Equipo Oro',
+      teamBlue: 'Equipo Azul',
+      switchTeam: 'Cambiar equipo',
+      quickChatLabel: 'Chat rápido',
+      teamWins: 'Equipo Ganador',
     },
   }[lang];
 
   // Create room options
-  const [createMode, setCreateMode] = useState<'classic' | 'royale'>('classic');
+  const [createMode, setCreateMode] = useState<'classic' | 'royale' | 'team'>('classic');
   const [createRounds, setCreateRounds] = useState<5 | 10 | 15>(10);
   const [createPublic, setCreatePublic] = useState(true);
   const [createPack, setCreatePack] = useState<string>('all');
@@ -222,6 +282,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             type: string;
             room?: MultiplayerRoomState;
             emote?: RoomEmoteEvent;
+            chat?: RoomChatEvent;
             message?: string;
             inQueue?: boolean;
             queueSize?: number;
@@ -236,6 +297,13 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             setTimeout(() => {
               setLiveEmotes((prev) => prev.filter((item) => item.id !== incomingEmote.id));
             }, 3200);
+          } else if (msg.type === 'room:chat' && msg.chat) {
+            const incomingChat = msg.chat;
+            soundEngine.playClick();
+            setLiveChats((prev) => [...prev.slice(-4), incomingChat]);
+            setTimeout(() => {
+              setLiveChats((prev) => prev.filter((item) => item.id !== incomingChat.id));
+            }, 4200);
           } else if (msg.type === 'room:state' && msg.room) {
             const incomingRoom = msg.room;
             setInQueue(false);
@@ -261,21 +329,36 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 rewardedMatchRef.current = matchKey;
                 soundEngine.playVictory();
                 const me = incomingRoom.players.find((p) => p.id === profile.uid);
-                const isWinner = incomingRoom.players[0]?.id === profile.uid;
                 const isRoyale = incomingRoom.mode === 'royale';
+                const isTeam = incomingRoom.mode === 'team';
+                const winningTeam =
+                  isTeam && incomingRoom.teamScores
+                    ? incomingRoom.teamScores.gold >= incomingRoom.teamScores.blue
+                      ? 'gold'
+                      : 'blue'
+                    : null;
+                const isWinner = isTeam
+                  ? Boolean(me && me.team === winningTeam)
+                  : incomingRoom.players[0]?.id === profile.uid;
                 if (me) {
                   const royalePot = isRoyale && isWinner ? (incomingRoom.potGold ?? 500) : 0;
+                  const teamBonus = isTeam && isWinner ? 240 : 0;
                   const rankedBonus = incomingRoom.isRanked ? (isWinner ? 220 : 60) : 0;
                   const gold = Math.max(
                     40,
-                    Math.round(me.score / 25) + (isWinner && !isRoyale ? 150 : 0) + rankedBonus + royalePot
+                    Math.round(me.score / 25) +
+                      (isWinner && !isRoyale && !isTeam ? 150 : 0) +
+                      rankedBonus +
+                      royalePot +
+                      teamBonus
                   );
                   onMatchReward(
                     gold,
                     me.score * 1000,
                     isWinner,
                     Boolean(incomingRoom.isRanked),
-                    isRoyale
+                    isRoyale,
+                    isTeam
                   );
                 }
               }
@@ -387,6 +470,20 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     });
   };
 
+  const handleStartInstantTeam = () => {
+    soundEngine.playClick();
+    sendWs({
+      type: 'start_instant_team',
+      playerId: profile.uid,
+      playerName: profile.displayName,
+      photoUrl: profile.photoUrl,
+      pvpRating: profile.pvpRating,
+      equippedFrame: profile.equippedFrame,
+      clanTag: profile.clanTag,
+      lang,
+    });
+  };
+
   const handleJoinRoom = (code: string) => {
     const clean = code.trim().toUpperCase();
     if (!clean) return;
@@ -440,6 +537,11 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     sendWs({ type: 'send_emote', emoteId });
   };
 
+  const handleSendChat = (chatId: QuickChatId) => {
+    soundEngine.playClick();
+    sendWs({ type: 'send_chat', chatId });
+  };
+
   const handleCopyInvite = () => {
     if (!room) return;
     const url = `${window.location.origin}${window.location.pathname}?room=${room.code}`;
@@ -489,10 +591,11 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     const isSpectator = !me;
     const isHost = !isSpectator && room.hostId === profile.uid;
     const isRoyale = room.mode === 'royale';
+    const isTeam = room.mode === 'team';
     const isEliminated = Boolean(me?.eliminated);
     const canAnswer = !isSpectator && !isEliminated;
     const spectatorCount = room.spectatorCount ?? room.spectators?.length ?? 0;
-    const maxCap = isRoyale ? 10 : 8;
+    const maxCap = isRoyale ? 10 : isTeam ? 4 : 8;
     const activePlayers = isRoyale ? room.players.filter((p) => !p.eliminated) : room.players;
     const answeredCount = activePlayers.filter((p) => p.answeredCurrent).length;
 
@@ -502,14 +605,24 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/10">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <span className={isRoyale ? 'text-rose-300 font-semibold' : ''}>
+              <span
+                className={
+                  isRoyale
+                    ? 'text-rose-300 font-semibold'
+                    : isTeam
+                      ? 'text-sky-300 font-semibold'
+                      : ''
+                }
+              >
                 {isRoyale
                   ? t.royaleTitle
-                  : room.isRanked
-                    ? t.rankedMatchTag
-                    : room.isPublic
-                      ? t.publicRoom
-                      : t.privateRoom}
+                  : isTeam
+                    ? specCopy.teamTitle
+                    : room.isRanked
+                      ? t.rankedMatchTag
+                      : room.isPublic
+                        ? t.publicRoom
+                        : t.privateRoom}
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">
@@ -634,62 +747,84 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                         </div>
                       </div>
                     </div>
-                    <span
-                      className={`text-xs font-medium ${
-                        p.ready || p.isHost ? 'text-emerald-400' : 'text-slate-400'
-                      }`}
-                    >
-                      {p.ready || p.isHost ? t.readyTag : t.waitingTag}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 space-y-4">
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between text-slate-400">
-                  <span>{t.roundsLabel}</span>
-                  <span className="font-mono-num text-white font-semibold">{room.totalRounds}</span>
-                </div>
-                <div className="flex justify-between text-slate-400">
-                  <span>{t.navPacks}</span>
-                  <span className="text-white font-medium">
-                    {room.packId === 'all'
-                      ? t.allDownloadedPacks
-                      : QUESTION_PACKS_META.find((p) => p.id === room.packId)?.title[lang] ?? room.packId}
-                  </span>
-                </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isTeam && (
+                          <span
+                            className={`text-[11px] font-bold ${
+                              p.team === 'blue' ? 'text-sky-300' : 'text-[#F2C964]'
+                            }`}
+                          >
+                            {p.team === 'blue' ? specCopy.teamBlue : specCopy.teamGold}
+                          </span>
+                        )}
+                        <span
+                          className={`text-xs font-medium ${
+                            p.ready || p.isHost ? 'text-emerald-400' : 'text-slate-400'
+                          }`}
+                        >
+                          {p.ready || p.isHost ? t.readyTag : t.waitingTag}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               </div>
 
-              {isSpectator ? (
-                <p className="text-xs text-center text-sky-300 py-2">{specCopy.spectatorHint}</p>
-              ) : isHost ? (
-                <button
-                  onClick={() => sendWs({ type: 'start_match' })}
-                  className="w-full min-h-[48px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964] inline-flex items-center justify-center gap-2"
-                >
-                  <Play className="w-4 h-4" />
-                  {t.startMatch}
-                </button>
-              ) : (
-                <div className="space-y-3">
-                  <button
-                    onClick={() => sendWs({ type: 'toggle_ready' })}
-                    className={`w-full min-h-[48px] rounded-xl font-bold text-sm transition-colors ${
-                      me?.ready
-                        ? 'border border-white/20 bg-[#060D1C] text-slate-200'
-                        : 'bg-[#E5B84B] text-[#060D1C]'
-                    }`}
-                  >
-                    {me?.ready ? t.cancelReady : t.readyBtn}
-                  </button>
-                  <p className="text-xs text-center text-slate-400">{t.waitingHost}</p>
+              <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 space-y-4">
+                <div className="space-y-2 text-sm">
+                  <div className="flex justify-between text-slate-400">
+                    <span>{t.roundsLabel}</span>
+                    <span className="font-mono-num text-white font-semibold">{room.totalRounds}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>{t.navPacks}</span>
+                    <span className="text-white font-medium">
+                      {room.packId === 'all'
+                        ? t.allDownloadedPacks
+                        : QUESTION_PACKS_META.find((p) => p.id === room.packId)?.title[lang] ?? room.packId}
+                    </span>
+                  </div>
                 </div>
-              )}
+
+                {isTeam && !isSpectator && (
+                  <button
+                    type="button"
+                    onClick={() => sendWs({ type: 'switch_team' })}
+                    className="w-full min-h-[42px] rounded-xl border border-sky-400/40 bg-sky-950/30 text-sky-200 font-semibold text-xs hover:bg-sky-900/40 inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Shield className="w-4 h-4" />
+                    {specCopy.switchTeam} ({me?.team === 'blue' ? specCopy.teamBlue : specCopy.teamGold})
+                  </button>
+                )}
+
+                {isSpectator ? (
+                  <p className="text-xs text-center text-sky-300 py-2">{specCopy.spectatorHint}</p>
+                ) : isHost ? (
+                  <button
+                    onClick={() => sendWs({ type: 'start_match' })}
+                    className="w-full min-h-[48px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964] inline-flex items-center justify-center gap-2"
+                  >
+                    <Play className="w-4 h-4" />
+                    {t.startMatch}
+                  </button>
+                ) : (
+                  <div className="space-y-3">
+                    <button
+                      onClick={() => sendWs({ type: 'toggle_ready' })}
+                      className={`w-full min-h-[48px] rounded-xl font-bold text-sm transition-colors ${
+                        me?.ready
+                          ? 'border border-white/20 bg-[#060D1C] text-slate-200'
+                          : 'bg-[#E5B84B] text-[#060D1C]'
+                      }`}
+                    >
+                      {me?.ready ? t.cancelReady : t.readyBtn}
+                    </button>
+                    <p className="text-xs text-center text-slate-400">{t.waitingHost}</p>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
         {/* LIVE QUESTION / REVEAL */}
         {(room.status === 'question' || room.status === 'reveal') && room.currentQuestion && (
@@ -726,10 +861,42 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 />
               </div>
 
-              <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-6">
+              {isTeam && room.teamScores && (
+                <div className="rounded-xl bg-[#0E1A30] border border-white/10 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-[#F2C964] font-mono-num">
+                      {specCopy.teamGold}: {room.teamScores.gold.toLocaleString()}
+                    </span>
+                    <span className="text-sky-300 font-mono-num">
+                      {specCopy.teamBlue}: {room.teamScores.blue.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="h-2.5 rounded-full bg-sky-500/45 overflow-hidden">
+                    <div
+                      className="h-full bg-[#E5B84B] transition-all duration-300"
+                      style={{
+                        width: `${
+                          room.teamScores.gold === 0 && room.teamScores.blue === 0
+                            ? 50
+                            : Math.round(
+                                (room.teamScores.gold /
+                                  Math.max(1, room.teamScores.gold + room.teamScores.blue)) *
+                                  100
+                              )
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-6 space-y-4">
                 <h2 className="text-lg sm:text-2xl font-display font-bold text-white leading-snug">
                   {room.currentQuestion.text[lang]}
                 </h2>
+                {room.currentQuestion.visual && (
+                  <QuestionVisual visual={room.currentQuestion.visual} compact />
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -788,22 +955,40 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 </div>
               )}
 
-              {/* Live Studio Emote Bar */}
-              <div className="rounded-xl bg-[#0E1A30] border border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-slate-400">{t.emotesLabel}</span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {STUDIO_EMOTES.map((em) => (
+              {/* Live Studio Emotes & Quick Chat Bar */}
+              <div className="rounded-xl bg-[#0E1A30] border border-white/10 px-4 py-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-slate-400">{t.emotesLabel}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {STUDIO_EMOTES.map((em) => (
+                      <button
+                        key={em.id}
+                        type="button"
+                        onClick={() => handleSendEmote(em.id)}
+                        title={em.label[lang]}
+                        className="min-h-[34px] px-2.5 rounded-lg bg-[#060D1C] border border-white/10 hover:border-[#E5B84B]/60 text-sm transition-transform active:scale-95 inline-flex items-center gap-1"
+                      >
+                        <span>{em.emoji}</span>
+                        <span className="hidden sm:inline text-[11px] text-slate-300">
+                          {em.label[lang]}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-white/8 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-slate-400 inline-flex items-center gap-1 mr-1">
+                    <MessageSquare className="w-3.5 h-3.5 text-sky-300" />
+                    {specCopy.quickChatLabel}:
+                  </span>
+                  {QUICK_CHAT_IDS.map((cid) => (
                     <button
-                      key={em.id}
+                      key={cid}
                       type="button"
-                      onClick={() => handleSendEmote(em.id)}
-                      title={em.label[lang]}
-                      className="min-h-[36px] px-2.5 rounded-lg bg-[#060D1C] border border-white/10 hover:border-[#E5B84B]/60 text-sm transition-transform active:scale-95 inline-flex items-center gap-1"
+                      onClick={() => handleSendChat(cid)}
+                      className="min-h-[30px] px-2.5 rounded-lg bg-[#060D1C] border border-white/10 hover:border-sky-400/50 text-[11px] text-slate-200 hover:text-sky-200 transition-colors"
                     >
-                      <span>{em.emoji}</span>
-                      <span className="hidden sm:inline text-[11px] text-slate-300">
-                        {em.label[lang]}
-                      </span>
+                      {QUICK_CHAT_LABELS[cid][lang]}
                     </button>
                   ))}
                 </div>
@@ -854,9 +1039,9 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
           </div>
         )}
 
-        {/* Floating Live Studio Emotes Feed */}
-        {liveEmotes.length > 0 && (
-          <div className="fixed bottom-20 lg:bottom-6 right-4 z-40 space-y-2 pointer-events-none">
+        {/* Floating Live Studio Emotes & Quick Chat Feed */}
+        {(liveEmotes.length > 0 || liveChats.length > 0) && (
+          <div className="fixed bottom-20 lg:bottom-6 right-4 z-40 space-y-2 pointer-events-none max-w-xs">
             {liveEmotes.map((ev) => {
               const def = STUDIO_EMOTES.find((e) => e.id === ev.emoteId);
               if (!def) return null;
@@ -871,6 +1056,22 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 </div>
               );
             })}
+            {liveChats.map((ch) => (
+              <div
+                key={ch.id}
+                className="rounded-xl bg-[#0D1E38]/95 border border-sky-400/45 px-3.5 py-2 text-xs text-white shadow-xl flex items-center gap-2"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span
+                  className={`font-semibold shrink-0 ${
+                    ch.team === 'blue' ? 'text-sky-300' : 'text-[#F2C964]'
+                  }`}
+                >
+                  {ch.playerName}:
+                </span>
+                <span className="text-slate-100">{QUICK_CHAT_LABELS[ch.chatId]?.[lang] ?? ch.chatId}</span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -880,11 +1081,26 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             <div className="text-center space-y-2">
               <Crown className="w-10 h-10 text-[#E5B84B] mx-auto" />
               <h2 className="text-2xl font-display font-bold text-white">{t.matchFinished}</h2>
-              {room.players[0] && (
+              {isTeam && room.teamScores ? (
                 <p className="text-sm text-[#F2C964]">
-                  {t.winnerLabel}: <strong>{room.players[0].name}</strong> ·{' '}
-                  <span className="font-mono-num">{room.players[0].score.toLocaleString()} pts</span>
+                  {specCopy.teamWins}:{' '}
+                  <strong>
+                    {room.teamScores.gold >= room.teamScores.blue
+                      ? specCopy.teamGold
+                      : specCopy.teamBlue}
+                  </strong>{' '}
+                  ·{' '}
+                  <span className="font-mono-num">
+                    {room.teamScores.gold.toLocaleString()} - {room.teamScores.blue.toLocaleString()}
+                  </span>
                 </p>
+              ) : (
+                room.players[0] && (
+                  <p className="text-sm text-[#F2C964]">
+                    {t.winnerLabel}: <strong>{room.players[0].name}</strong> ·{' '}
+                    <span className="font-mono-num">{room.players[0].score.toLocaleString()} pts</span>
+                  </p>
+                )
               )}
             </div>
 
@@ -966,8 +1182,8 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
         </div>
       )}
 
-      {/* Featured Arena Modes: Ranked 1v1 + Battle Royale 10-Player Knockout */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      {/* Featured Arena Modes: Ranked 1v1 + Battle Royale + 2v2 Team Arena */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <section className="rounded-2xl bg-[#11203B] border border-[#E5B84B]/35 p-5 sm:p-6 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
@@ -1033,6 +1249,32 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
             {t.royaleQuickBtn}
           </button>
         </section>
+
+        <section className="rounded-2xl bg-[#0D1F35] border border-sky-400/35 p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+              <span className="font-semibold text-sky-300 inline-flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5" />
+                {specCopy.teamGold} vs {specCopy.teamBlue}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-num text-[#F2C964] font-semibold">+240 Gold</span>
+            </div>
+            <h2 className="text-lg sm:text-xl font-display font-bold text-white">
+              {specCopy.teamTitle}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300">{specCopy.teamSubtitle}</p>
+          </div>
+
+          <button
+            disabled={!wsConnected}
+            onClick={handleStartInstantTeam}
+            className="w-full sm:w-auto self-start min-h-[48px] px-6 rounded-xl bg-sky-400 text-[#060D1C] font-bold text-sm hover:bg-sky-300 disabled:opacity-40 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+          >
+            <Shield className="w-4 h-4" />
+            {specCopy.teamQuickBtn}
+          </button>
+        </section>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1041,7 +1283,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
           <h2 className="font-display font-bold text-lg text-white">{t.createRoom}</h2>
 
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setCreateMode('classic')}
@@ -1055,15 +1297,27 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setCreateMode('team')}
+                className={`min-h-[42px] rounded-xl border text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1 ${
+                  createMode === 'team'
+                    ? 'bg-sky-400 text-[#060D1C] border-sky-300'
+                    : 'bg-[#060D1C] text-slate-300 border-white/10'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5" />
+                2v2
+              </button>
+              <button
+                type="button"
                 onClick={() => setCreateMode('royale')}
-                className={`min-h-[42px] rounded-xl border text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                className={`min-h-[42px] rounded-xl border text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1 ${
                   createMode === 'royale'
                     ? 'bg-rose-500 text-white border-rose-400'
                     : 'bg-[#060D1C] text-slate-300 border-white/10'
                 }`}
               >
                 <Skull className="w-3.5 h-3.5" />
-                {t.royaleCreateBtn}
+                Royale
               </button>
             </div>
 

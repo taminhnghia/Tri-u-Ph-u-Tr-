@@ -51,6 +51,9 @@ const COPY: Record<
       boss: 'Đấu Boss',
       pvp: 'PvP Đấu trí',
       royale: 'Sinh Tồn',
+      tournament: 'Cúp 8P',
+      endless: 'Vô Tận',
+      team: 'Đội 2v2',
     },
   },
   en: {
@@ -71,6 +74,9 @@ const COPY: Record<
       boss: 'Boss Duel',
       pvp: 'PvP Match',
       royale: 'Battle Royale',
+      tournament: '8P Cup',
+      endless: 'Endless',
+      team: '2v2 Team',
     },
   },
   ja: {
@@ -91,6 +97,9 @@ const COPY: Record<
       boss: 'ボス戦',
       pvp: 'PvP対戦',
       royale: 'バトロワ',
+      tournament: '8人杯',
+      endless: 'エンドレス',
+      team: '2v2チーム',
     },
   },
   es: {
@@ -111,6 +120,9 @@ const COPY: Record<
       boss: 'Duelo Jefe',
       pvp: 'PvP',
       royale: 'Battle Royale',
+      tournament: 'Copa 8P',
+      endless: 'Infinito',
+      team: 'Equipo 2v2',
     },
   },
 };
@@ -262,7 +274,7 @@ export const MatchHistoryModal: React.FC<MatchHistoryModalProps> = ({
 
         {/* Filter Bar */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {(['all', 'solo', 'daily', 'blitz', 'boss', 'pvp', 'royale'] as const).map((m) => (
+          {(['all', 'solo', 'daily', 'blitz', 'boss', 'tournament', 'endless', 'pvp', 'team', 'royale'] as const).map((m) => (
             <button
               key={m}
               onClick={() => setFilter(m)}

@@ -11,6 +11,11 @@ import {
 } from 'lucide-react';
 import { BlitzGameArena } from './components/BlitzGameArena.tsx';
 import { BossBattleArena, type BossMatchResult } from './components/BossBattleArena.tsx';
+import {
+  EndlessArena,
+  type EndlessRunResult,
+  type FastestFingerResult,
+} from './components/EndlessArena.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { HomeDashboard } from './components/HomeDashboard.tsx';
 import { LeaderboardView } from './components/LeaderboardView.tsx';
@@ -21,6 +26,10 @@ import { QuizStudioModal } from './components/QuizStudioModal.tsx';
 import { RewardsShopView } from './components/RewardsShopView.tsx';
 import { SoloGameArena } from './components/SoloGameArena.tsx';
 import { StudyNotebookModal } from './components/StudyNotebookModal.tsx';
+import {
+  TournamentArena,
+  type TournamentMatchResult,
+} from './components/TournamentArena.tsx';
 import { VictoryCardModal } from './components/VictoryCardModal.tsx';
 import {
   ACHIEVEMENTS,
@@ -83,6 +92,7 @@ import type {
   DailyChallengePayload,
   DailyQuestDefinition,
   DailyQuestState,
+  GhostChallengeRun,
   ItemType,
   Language,
   MatchHistoryRecord,
@@ -97,7 +107,17 @@ import type {
   WrongAnswerRecord,
 } from './types/game.ts';
 
-type AppTab = 'home' | 'play' | 'blitz' | 'boss' | 'multiplayer' | 'packs' | 'leaderboard' | 'rewards';
+type AppTab =
+  | 'home'
+  | 'play'
+  | 'blitz'
+  | 'boss'
+  | 'tournament'
+  | 'endless'
+  | 'multiplayer'
+  | 'packs'
+  | 'leaderboard'
+  | 'rewards';
 type PlayMode = 'solo' | 'daily' | 'practice';
 
 export default function App() {
@@ -108,10 +128,16 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('room');
   }, []);
+  const urlGhostCode = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('ghost');
+  }, []);
 
   const [activeTab, setActiveTab] = useState<AppTab>(urlRoomCode ? 'multiplayer' : 'home');
   const [playMode, setPlayMode] = useState<PlayMode>('solo');
   const [presetQuestions, setPresetQuestions] = useState<Question[] | undefined>(undefined);
+  const [activeGhost, setActiveGhost] = useState<GhostChallengeRun | null>(null);
   const [playRunKey, setPlayRunKey] = useState(0);
   const [activePackFilter, setActivePackFilter] = useState<string | 'all'>('all');
   const [selectedCategory, setSelectedCategory] = useState<QuestionCategory | 'all'>('all');
@@ -208,6 +234,39 @@ export default function App() {
       setAchievementToast((prev) => (prev === message ? null : prev));
     }, 3600);
   }, []);
+
+  // Auto-load Ghost Challenge Duel when opened with ?ghost=CODE
+  useEffect(() => {
+    if (!urlGhostCode || !isOnline) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/ghosts/${encodeURIComponent(urlGhostCode)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as { ghost?: GhostChallengeRun };
+        if (cancelled || !data.ghost) return;
+        const qMap = new Map(ALL_QUESTIONS.map((q) => [q.id, q]));
+        const resolved = data.ghost.questionIds
+          .map((id) => qMap.get(id))
+          .filter((q): q is Question => Boolean(q));
+        setActiveGhost(data.ghost);
+        setPresetQuestions(resolved.length > 0 ? resolved : ALL_QUESTIONS.slice(0, 15));
+        setPlayMode('solo');
+        setPlayRunKey((k) => k + 1);
+        setActiveTab('play');
+        showToast(
+          lang === 'vi'
+            ? `Đấu Bóng với ${data.ghost.creatorName} (${data.ghost.code})`
+            : `Ghost Duel vs ${data.ghost.creatorName} (${data.ghost.code})`
+        );
+      } catch {
+        // Ignore ghost fetch failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [urlGhostCode, isOnline, lang, showToast]);
 
   const persistProfile = useCallback(
     (updater: (prev: UserProfileData) => UserProfileData) => {
@@ -470,6 +529,7 @@ export default function App() {
 
   const handleStartSoloRun = useCallback((packId: string | 'all' = 'all') => {
     soundEngine.playClick();
+    setActiveGhost(null);
     setActivePackFilter(packId);
     setPlayMode('solo');
     setPresetQuestions(undefined);
@@ -479,6 +539,7 @@ export default function App() {
 
   const handleStartDailyChallenge = useCallback(async () => {
     soundEngine.playClick();
+    setActiveGhost(null);
     const todayKey = getTodayUtcDateKey();
     let dailyQuestions: Question[] = buildDaily15QuestionRun(todayKey);
     if (isOnline) {
@@ -503,6 +564,7 @@ export default function App() {
   const handleStartPracticeMistakes = useCallback(() => {
     if (wrongAnswers.length === 0) return;
     soundEngine.playClick();
+    setActiveGhost(null);
     setShowStudyModal(false);
     setPlayMode('practice');
     setPresetQuestions(wrongAnswers.slice(0, 15).map((r) => r.question));
@@ -684,6 +746,101 @@ export default function App() {
     [lang, persistProfile, contributeClanPoints]
   );
 
+  const handleCompleteTournament = useCallback(
+    (result: TournamentMatchResult) => {
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.wonCup ? prev.totalWins + 1 : prev.totalWins,
+        tournamentCups: result.wonCup ? (prev.tournamentCups ?? 0) + 1 : (prev.tournamentCups ?? 0),
+      }));
+
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'tournament',
+          score: result.score,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalQuestions),
+          avgResponseSec: result.avgResponseSec,
+          result: result.wonCup ? 'win' : result.roundReached >= 2 ? 'completed' : 'loss',
+          detail: result.wonCup
+            ? `Champion Cup · +${result.xpEarned} XP`
+            : `Round ${result.roundReached}/3 · +${result.xpEarned} XP`,
+        })
+      );
+      contributeClanPoints(result.wonCup ? 420 : result.roundReached * 90);
+    },
+    [persistProfile, contributeClanPoints]
+  );
+
+  const handleCompleteEndless = useCallback(
+    (result: EndlessRunResult) => {
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        endlessBestStreak: Math.max(prev.endlessBestStreak ?? 0, result.streak),
+      }));
+
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'endless',
+          score: result.streak * 100,
+          goldEarned: result.goldEarned,
+          correctCount: result.streak,
+          totalQuestions: result.streak + 1,
+          avgResponseSec: result.avgResponseSec,
+          result: result.streak >= 10 ? 'win' : 'completed',
+          detail: `Streak ${result.streak} · +${result.xpEarned} XP`,
+        })
+      );
+      contributeClanPoints(Math.max(40, result.streak * 25));
+    },
+    [persistProfile, contributeClanPoints]
+  );
+
+  const handleCompleteFastestFinger = useCallback(
+    (result: FastestFingerResult) => {
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.won ? prev.totalWins + 1 : prev.totalWins,
+        itemTimeFreeze:
+          result.bonusItem === 'timeFreeze' ? Math.min(99, prev.itemTimeFreeze + 1) : prev.itemTimeFreeze,
+        itemSafetyShield:
+          result.bonusItem === 'safetyShield' ? Math.min(99, prev.itemSafetyShield + 1) : prev.itemSafetyShield,
+        itemDoublePrize:
+          result.bonusItem === 'doublePrize' ? Math.min(99, prev.itemDoublePrize + 1) : prev.itemDoublePrize,
+        itemExpertHint:
+          result.bonusItem === 'expertHint' ? Math.min(99, prev.itemExpertHint + 1) : prev.itemExpertHint,
+      }));
+
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'endless',
+          score: result.won ? Math.max(200, Math.round((15 - result.elapsedSec) * 100)) : 0,
+          goldEarned: result.goldEarned,
+          correctCount: result.won ? 1 : 0,
+          totalQuestions: 1,
+          avgResponseSec: result.elapsedSec,
+          result: result.won ? 'win' : 'loss',
+          detail: `Fastest Finger · ${result.elapsedSec.toFixed(1)}s`,
+        })
+      );
+      contributeClanPoints(result.won ? 120 : 30);
+    },
+    [persistProfile, contributeClanPoints]
+  );
+
   const handleStartInstantRoyale = useCallback(() => {
     soundEngine.playClick();
     setAutoStartRoyale(true);
@@ -691,11 +848,18 @@ export default function App() {
   }, []);
 
   const handleMultiplayerReward = useCallback(
-    (goldEarned: number, scoreEarned: number, won: boolean, isRanked: boolean, isRoyale = false) => {
+    (
+      goldEarned: number,
+      scoreEarned: number,
+      won: boolean,
+      isRanked: boolean,
+      isRoyale = false,
+      isTeam = false
+    ) => {
       const candidates: string[] = [];
       if (won) candidates.push('pvp_gladiator');
       if (won && isRoyale) candidates.push('royale_survivor');
-      const xpEarned = won ? (isRoyale ? 140 : 110) : 55;
+      const xpEarned = won ? (isRoyale ? 140 : isTeam ? 125 : 110) : 55;
 
       persistProfile((prev) => {
         const ratingDelta = isRanked ? (won ? 28 : -14) : won ? 10 : 0;
@@ -716,14 +880,16 @@ export default function App() {
       setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
       setMatchHistory(
         recordMatchHistory({
-          mode: isRoyale ? 'royale' : 'pvp',
+          mode: isRoyale ? 'royale' : isTeam ? 'team' : 'pvp',
           score: scoreEarned,
           goldEarned,
           correctCount: won ? 8 : 5,
           totalQuestions: 10,
           avgResponseSec: 0,
           result: won ? 'win' : 'loss',
-          detail: `${isRoyale ? 'Battle Royale' : isRanked ? 'Ranked 1v1' : 'Arena Room'} · +${xpEarned} XP`,
+          detail: `${
+            isRoyale ? 'Battle Royale' : isTeam ? '2v2 Team' : isRanked ? 'Ranked 1v1' : 'Arena Room'
+          } · +${xpEarned} XP`,
         })
       );
 
@@ -1065,6 +1231,14 @@ export default function App() {
                 soundEngine.playClick();
                 setActiveTab('boss');
               }}
+              onStartTournament={() => {
+                soundEngine.playClick();
+                setActiveTab('tournament');
+              }}
+              onStartEndless={() => {
+                soundEngine.playClick();
+                setActiveTab('endless');
+              }}
               onStartInstantRoyale={handleStartInstantRoyale}
               onDailyCheckIn={handleDailyCheckIn}
               onClaimDailyQuest={handleClaimDailyQuest}
@@ -1095,6 +1269,9 @@ export default function App() {
               presetQuestions={presetQuestions}
               questionPool={activeQuestionPool}
               categoryFilter={selectedCategory}
+              ghostChallenge={activeGhost}
+              playerName={profile.displayName}
+              playerClanTag={profile.clanTag}
               inventory={{
                 itemTimeFreeze: profile.itemTimeFreeze,
                 itemSafetyShield: profile.itemSafetyShield,
@@ -1113,6 +1290,7 @@ export default function App() {
               onExit={() => {
                 voiceNarrator.stop();
                 soundEngine.stopTensionMusic();
+                setActiveGhost(null);
                 setActiveTab('home');
               }}
             />
@@ -1150,6 +1328,41 @@ export default function App() {
               onOpenVictoryCard={() => setShowVictoryCard(true)}
               onRecordAnswerOutcome={(q, chosen, ok) => handleQuestionResult(q, ok, chosen)}
               onCompleteBossMatch={handleCompleteBossMatch}
+            />
+          )}
+
+          {activeTab === 'tournament' && (
+            <TournamentArena
+              lang={lang}
+              profile={profile}
+              isOnline={isOnline}
+              voiceEnabled={voiceEnabled}
+              onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onExit={() => {
+                voiceNarrator.stop();
+                soundEngine.stopTensionMusic();
+                setActiveTab('home');
+              }}
+              onOpenVictoryCard={() => setShowVictoryCard(true)}
+              onRecordAnswerOutcome={(q, chosen, ok) => handleQuestionResult(q, ok, chosen)}
+              onCompleteTournament={handleCompleteTournament}
+            />
+          )}
+
+          {activeTab === 'endless' && (
+            <EndlessArena
+              lang={lang}
+              profile={profile}
+              voiceEnabled={voiceEnabled}
+              onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onExit={() => {
+                voiceNarrator.stop();
+                soundEngine.stopTensionMusic();
+                setActiveTab('home');
+              }}
+              onRecordAnswerOutcome={(q, chosen, ok) => handleQuestionResult(q, ok, chosen)}
+              onCompleteEndless={handleCompleteEndless}
+              onCompleteFastestFinger={handleCompleteFastestFinger}
             />
           )}
 

@@ -268,6 +268,8 @@ function sanitizeProfileFields(user: User, input: UserProfileData) {
     equippedTheme: sanitizeTheme(input.equippedTheme),
     equippedTitle: sanitizeTitle(input.equippedTitle),
     defeatedBosses: sanitizeStringList(input.defeatedBosses ?? [], 15),
+    tournamentCups: clampInt(input.tournamentCups ?? 0, 0, 10_000),
+    endlessBestStreak: clampInt(input.endlessBestStreak ?? 0, 0, 10_000),
   };
 }
 
@@ -358,6 +360,8 @@ export async function loadOrCreateUserProfile(
         [...(cloud.defeatedBosses || []), ...(localState.defeatedBosses || [])],
         15
       ),
+      tournamentCups: Math.max(cloud.tournamentCups ?? 0, localState.tournamentCups ?? 0),
+      endlessBestStreak: Math.max(cloud.endlessBestStreak ?? 0, localState.endlessBestStreak ?? 0),
     };
 
     await syncUserProfileToCloud(user, merged);
@@ -392,6 +396,8 @@ export async function loadOrCreateUserProfile(
       royaleWins: sanitized.royaleWins,
       equippedTitle: sanitized.equippedTitle,
       seasonLevel: computeSeasonLevel(sanitized.seasonXp),
+      tournamentCups: sanitized.tournamentCups,
+      endlessBestStreak: sanitized.endlessBestStreak,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -444,6 +450,8 @@ export async function syncUserProfileToCloud(
       equippedTheme: sanitized.equippedTheme,
       equippedTitle: sanitized.equippedTitle,
       defeatedBosses: sanitized.defeatedBosses,
+      tournamentCups: sanitized.tournamentCups,
+      endlessBestStreak: sanitized.endlessBestStreak,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -474,6 +482,8 @@ export async function syncUserProfileToCloud(
     royaleWins: sanitized.royaleWins,
     equippedTitle: sanitized.equippedTitle,
     seasonLevel: computeSeasonLevel(sanitized.seasonXp),
+    tournamentCups: sanitized.tournamentCups,
+    endlessBestStreak: sanitized.endlessBestStreak,
     updatedAt: serverTimestamp(),
   };
 
@@ -528,6 +538,8 @@ export function subscribeLeaderboard(
           royaleWins: Number(data.royaleWins ?? 0),
           equippedTitle: sanitizeTitle(typeof data.equippedTitle === 'string' ? data.equippedTitle : 'none'),
           seasonLevel: clampInt(Number(data.seasonLevel ?? 1), 1, 15),
+          tournamentCups: clampInt(Number(data.tournamentCups ?? 0), 0, 10_000),
+          endlessBestStreak: clampInt(Number(data.endlessBestStreak ?? 0), 0, 10_000),
         };
       });
       onData(items);

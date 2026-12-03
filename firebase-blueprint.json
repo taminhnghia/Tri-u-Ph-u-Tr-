@@ -129,6 +129,12 @@
           "type": "array",
           "description": "Bounded list of defeated Knowledge Boss IDs (max 15)"
         },
+        "tournamentCups": {
+          "type": "integer"
+        },
+        "endlessBestStreak": {
+          "type": "integer"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -173,6 +179,8 @@
         "equippedTheme",
         "equippedTitle",
         "defeatedBosses",
+        "tournamentCups",
+        "endlessBestStreak",
         "createdAt",
         "updatedAt"
       ]
@@ -237,6 +245,12 @@
         "seasonLevel": {
           "type": "integer"
         },
+        "tournamentCups": {
+          "type": "integer"
+        },
+        "endlessBestStreak": {
+          "type": "integer"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -262,6 +276,8 @@
         "royaleWins",
         "equippedTitle",
         "seasonLevel",
+        "tournamentCups",
+        "endlessBestStreak",
         "createdAt",
         "updatedAt"
       ]

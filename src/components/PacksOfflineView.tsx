@@ -5,10 +5,14 @@ import {
   Clock,
   Download,
   Edit3,
+  FileText,
+  Globe,
+  Heart,
   KeyRound,
   Loader2,
   PenTool,
   Play,
+  Search,
   Sparkles,
   Trash2,
   WifiOff,
@@ -16,7 +20,13 @@ import {
 import { TRANSLATIONS } from '../data/i18n.ts';
 import { QUESTION_PACKS_META } from '../data/questions.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
-import type { Language, QuestionPackFull, QuestionPackMeta } from '../types/game.ts';
+import type {
+  CommunityDeckSummary,
+  Language,
+  QuestionCategory,
+  QuestionPackFull,
+  QuestionPackMeta,
+} from '../types/game.ts';
 
 interface PacksOfflineViewProps {
   lang: Language;
@@ -69,15 +79,78 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
 
-  // AI Custom Topic Pack Generator state
+  // AI Custom Topic & Notes-to-Quiz Generator state
+  const [aiMode, setAiMode] = useState<'topic' | 'notes'>('topic');
   const [aiTopic, setAiTopic] = useState('');
+  const [aiNotesTitle, setAiNotesTitle] = useState('');
+  const [aiNotesText, setAiNotesText] = useState('');
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  // Community Share Code Import state
+  // Community Share Code Import & Hub state
   const [shareCodeInput, setShareCodeInput] = useState('');
   const [importingCode, setImportingCode] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [communityDecks, setCommunityDecks] = useState<CommunityDeckSummary[]>([]);
+  const [communitySearch, setCommunitySearch] = useState('');
+  const [communityCat, setCommunityCat] = useState<QuestionCategory | 'all'>('all');
+  const [likedCodes, setLikedCodes] = useState<Record<string, boolean>>({});
+  const [importingHubCode, setImportingHubCode] = useState<string | null>(null);
+
+  const hubCopy = {
+    vi: {
+      modeTopic: 'Theo chủ đề',
+      modeNotes: 'Từ ghi chú / tài liệu',
+      notesTitlePh: 'Tên bộ câu hỏi (tùy chọn)...',
+      notesPh: 'Dán ghi chú ôn thi, đoạn bài giảng hoặc bài viết (tối thiểu 40 ký tự) để AI tự tạo 15 câu trắc nghiệm...',
+      notesBtn: 'Tạo 15 câu từ Ghi chú',
+      hubTitle: 'Thư Viện Bộ Đề Cộng Đồng',
+      hubSubtitle: 'Khám phá, thả tim và tải ngay các bộ đề nổi bật do người chơi tạo bằng Quiz Studio.',
+      searchPh: 'Tìm tên bộ đề, tác giả hoặc mã QZ...',
+      allCats: 'Tất cả',
+      importNow: 'Tải về chơi',
+      featured: 'Nổi bật',
+    },
+    en: {
+      modeTopic: 'By Topic',
+      modeNotes: 'From Study Notes',
+      notesTitlePh: 'Optional deck title...',
+      notesPh: 'Paste study notes, lecture summaries, or an article (40+ chars) to generate 15 quiz questions...',
+      notesBtn: 'Generate 15Q from Notes',
+      hubTitle: 'Community Deck Hub',
+      hubSubtitle: 'Browse, like, and import featured trivia decks published by players.',
+      searchPh: 'Search decks, authors, or QZ codes...',
+      allCats: 'All',
+      importNow: 'Import & Save',
+      featured: 'Featured',
+    },
+    ja: {
+      modeTopic: 'トピック指定',
+      modeNotes: 'ノート・文章から生成',
+      notesTitlePh: 'デッキ名（任意）...',
+      notesPh: '学習ノートや記事（40文字以上）を貼り付けてAIに15問クイズを自動生成させます...',
+      notesBtn: 'ノートから15問作成',
+      hubTitle: 'コミュニティ問題集ハブ',
+      hubSubtitle: 'ユーザーが作成した人気クイズデッキを検索・いいね・即インポート。',
+      searchPh: 'タイトル・作成者・コードで検索...',
+      allCats: 'すべて',
+      importNow: 'インポート',
+      featured: '注目',
+    },
+    es: {
+      modeTopic: 'Por Tema',
+      modeNotes: 'Desde Apuntes',
+      notesTitlePh: 'Título del mazo (opcional)...',
+      notesPh: 'Pega tus apuntes o un texto (40+ caracteres) para que la IA cree 15 preguntas...',
+      notesBtn: 'Crear 15 preguntas',
+      hubTitle: 'Biblioteca de la Comunidad',
+      hubSubtitle: 'Explora, vota e importa mazos creados por jugadores en Quiz Studio.',
+      searchPh: 'Buscar mazos, autores o códigos QZ...',
+      allCats: 'Todos',
+      importNow: 'Importar',
+      featured: 'Destacado',
+    },
+  }[lang];
 
   useEffect(() => {
     if (!isOnline) return;
@@ -100,6 +173,27 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
       active = false;
     };
   }, [isOnline]);
+
+  useEffect(() => {
+    if (!isOnline) return;
+    let active = true;
+    const params = new URLSearchParams();
+    if (communityCat !== 'all') params.set('category', communityCat);
+    if (communitySearch.trim()) params.set('q', communitySearch.trim());
+    fetch(`/api/shared-decks?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { decks?: CommunityDeckSummary[] } | null) => {
+        if (active && Array.isArray(data?.decks)) {
+          setCommunityDecks(data.decks);
+        }
+      })
+      .catch(() => {
+        // Ignore offline error
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOnline, communityCat, communitySearch]);
 
   useEffect(() => {
     if (!nextDropIso) return;
@@ -165,6 +259,60 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
       setAiError(err instanceof Error ? err.message : 'Failed to generate AI pack.');
     } finally {
       setAiGenerating(false);
+    }
+  };
+
+  const handleGenerateFromNotes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanNotes = aiNotesText.trim();
+    if (cleanNotes.length < 40 || aiGenerating || !isOnline) return;
+    setAiGenerating(true);
+    setAiError(null);
+    try {
+      const res = await fetch('/api/ai/generate-from-notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notes: cleanNotes, title: aiNotesTitle.trim(), lang }),
+      });
+      const data = (await res.json()) as { pack?: QuestionPackFull; error?: string };
+      if (!res.ok || !data.pack) {
+        throw new Error(data.error || 'Could not generate quiz from notes.');
+      }
+      onSaveCustomPack(data.pack);
+      setAiNotesText('');
+      setAiNotesTitle('');
+      soundEngine.playVictory();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Failed to generate quiz from notes.');
+    } finally {
+      setAiGenerating(false);
+    }
+  };
+
+  const handleLikeCommunityDeck = async (code: string) => {
+    if (!isOnline || likedCodes[code]) return;
+    setLikedCodes((prev) => ({ ...prev, [code]: true }));
+    setCommunityDecks((prev) =>
+      prev.map((d) => (d.shareCode === code ? { ...d, likes: d.likes + 1 } : d))
+    );
+    soundEngine.playClick();
+    try {
+      await fetch(`/api/shared-decks/${code}/like`, { method: 'POST' });
+    } catch {
+      // ignore transient error
+    }
+  };
+
+  const handleImportFromHub = async (code: string) => {
+    if (!isOnline || importingHubCode) return;
+    setImportingHubCode(code);
+    try {
+      await onImportSharedCode(code);
+      soundEngine.playVictory();
+    } catch {
+      // handled silently
+    } finally {
+      setImportingHubCode(null);
     }
   };
 
@@ -247,67 +395,137 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
         </div>
       </div>
 
-      {/* AI Custom Topic Deck Generator */}
+      {/* AI Custom Topic & Notes-to-Quiz Generator */}
       <section className="rounded-2xl bg-[#11203B] border border-cyan-400/30 p-5 sm:p-6 space-y-4">
-        <div className="space-y-1">
-          <div className="text-xs font-semibold text-cyan-300 inline-flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" />
-            {t.aiCustomTag}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-cyan-300 inline-flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              {t.aiCustomTag}
+            </div>
+            <h2 className="text-lg sm:text-xl font-display font-bold text-white">
+              {t.aiPackTitle}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 max-w-3xl">{t.aiPackSubtitle}</p>
           </div>
-          <h2 className="text-lg sm:text-xl font-display font-bold text-white">
-            {t.aiPackTitle}
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-300 max-w-3xl">{t.aiPackSubtitle}</p>
-        </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleGenerateAiPack();
-          }}
-          className="flex flex-col sm:flex-row gap-2.5"
-        >
-          <input
-            type="text"
-            value={aiTopic}
-            onChange={(e) => setAiTopic(e.target.value.slice(0, 80))}
-            placeholder={t.aiTopicPlaceholder}
-            disabled={!isOnline || aiGenerating}
-            className="flex-1 min-h-[48px] rounded-xl bg-[#060D1C] border border-white/15 px-4 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 disabled:opacity-50"
-          />
-          <button
-            type="submit"
-            disabled={!isOnline || aiGenerating || aiTopic.trim().length < 2}
-            className="min-h-[48px] px-6 rounded-xl bg-cyan-400 text-[#060D1C] font-bold text-sm hover:bg-cyan-300 disabled:opacity-40 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-          >
-            {aiGenerating ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                {t.aiGenerating}
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                {t.aiGenerateBtn}
-              </>
-            )}
-          </button>
-        </form>
-
-        {/* Quick Topic Starters */}
-        <div className="flex flex-wrap gap-1.5">
-          {TOPIC_SUGGESTIONS[lang].map((suggestion) => (
+          <div className="inline-flex items-center rounded-xl bg-[#060D1C] border border-white/10 p-1 shrink-0">
             <button
-              key={suggestion}
               type="button"
-              disabled={!isOnline || aiGenerating}
-              onClick={() => setAiTopic(suggestion)}
-              className="min-h-[34px] px-3 rounded-lg bg-[#060D1C] border border-white/10 text-xs text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200 disabled:opacity-40 transition-colors"
+              onClick={() => setAiMode('topic')}
+              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                aiMode === 'topic' ? 'bg-cyan-400 text-[#060D1C]' : 'text-slate-300 hover:text-white'
+              }`}
             >
-              {suggestion}
+              <Sparkles className="w-3.5 h-3.5" />
+              {hubCopy.modeTopic}
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setAiMode('notes')}
+              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                aiMode === 'notes' ? 'bg-cyan-400 text-[#060D1C]' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              {hubCopy.modeNotes}
+            </button>
+          </div>
         </div>
+
+        {aiMode === 'topic' ? (
+          <>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleGenerateAiPack();
+              }}
+              className="flex flex-col sm:flex-row gap-2.5"
+            >
+              <input
+                type="text"
+                value={aiTopic}
+                onChange={(e) => setAiTopic(e.target.value.slice(0, 80))}
+                placeholder={t.aiTopicPlaceholder}
+                disabled={!isOnline || aiGenerating}
+                className="flex-1 min-h-[48px] rounded-xl bg-[#060D1C] border border-white/15 px-4 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 disabled:opacity-50"
+              />
+              <button
+                type="submit"
+                disabled={!isOnline || aiGenerating || aiTopic.trim().length < 2}
+                className="min-h-[48px] px-6 rounded-xl bg-cyan-400 text-[#060D1C] font-bold text-sm hover:bg-cyan-300 disabled:opacity-40 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+              >
+                {aiGenerating ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {t.aiGenerating}
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    {t.aiGenerateBtn}
+                  </>
+                )}
+              </button>
+            </form>
+
+            {/* Quick Topic Starters */}
+            <div className="flex flex-wrap gap-1.5">
+              {TOPIC_SUGGESTIONS[lang].map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  disabled={!isOnline || aiGenerating}
+                  onClick={() => setAiTopic(suggestion)}
+                  className="min-h-[34px] px-3 rounded-lg bg-[#060D1C] border border-white/10 text-xs text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200 disabled:opacity-40 transition-colors"
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <form onSubmit={(e) => void handleGenerateFromNotes(e)} className="space-y-3">
+            <input
+              type="text"
+              value={aiNotesTitle}
+              onChange={(e) => setAiNotesTitle(e.target.value.slice(0, 70))}
+              placeholder={hubCopy.notesTitlePh}
+              disabled={!isOnline || aiGenerating}
+              className="w-full min-h-[44px] rounded-xl bg-[#060D1C] border border-white/15 px-4 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 disabled:opacity-50"
+            />
+            <textarea
+              rows={4}
+              value={aiNotesText}
+              onChange={(e) => setAiNotesText(e.target.value.slice(0, 6000))}
+              placeholder={hubCopy.notesPh}
+              disabled={!isOnline || aiGenerating}
+              className="w-full rounded-xl bg-[#060D1C] border border-white/15 p-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 disabled:opacity-50"
+            />
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-mono-num text-slate-400">
+                {aiNotesText.trim().length}/6000
+              </span>
+              <button
+                type="submit"
+                disabled={!isOnline || aiGenerating || aiNotesText.trim().length < 40}
+                className="min-h-[44px] px-5 rounded-xl bg-cyan-400 text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-cyan-300 disabled:opacity-40 inline-flex items-center gap-2 whitespace-nowrap"
+              >
+                {aiGenerating ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {t.aiGenerating}
+                  </>
+                ) : (
+                  <>
+                    <FileText className="w-4 h-4" />
+                    {hubCopy.notesBtn}
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        )}
 
         {aiError && (
           <div className="rounded-xl border border-red-500/35 bg-red-950/40 px-4 py-2.5 text-xs text-red-200">
@@ -316,37 +534,150 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
         )}
       </section>
 
-      {/* Quiz Studio Community Share Code Importer */}
-      <section className="rounded-2xl bg-[#0E1A30] border border-[#E5B84B]/25 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="text-xs font-semibold text-[#F2C964] inline-flex items-center gap-1.5">
-            <KeyRound className="w-3.5 h-3.5" />
-            {t.studioImportTitle}
+      {/* Community Deck Hub & Share Code Importer */}
+      <section className="rounded-2xl bg-[#0E1A30] border border-[#E5B84B]/25 p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-white/10">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-[#F2C964] inline-flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5" />
+              {hubCopy.hubTitle}
+            </div>
+            <p className="text-xs text-slate-400">{hubCopy.hubSubtitle}</p>
           </div>
-          <p className="text-xs text-slate-400">{t.studioSubtitle}</p>
+
+          <div className="w-full lg:w-auto space-y-1.5">
+            <form onSubmit={(e) => void handleImportCode(e)} className="flex gap-2">
+              <div className="relative flex-1 lg:w-52">
+                <KeyRound className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={shareCodeInput}
+                  onChange={(e) => setShareCodeInput(e.target.value.toUpperCase().slice(0, 10))}
+                  placeholder={t.studioImportPlaceholder}
+                  disabled={!isOnline || importingCode}
+                  className="w-full min-h-[42px] rounded-xl bg-[#060D1C] border border-white/15 pl-8 pr-3 font-mono-num text-xs uppercase tracking-wider text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E5B84B] disabled:opacity-50"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={!isOnline || importingCode || shareCodeInput.trim().length < 4}
+                className="min-h-[42px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] disabled:opacity-40 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                {importingCode ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                {t.studioImportBtn}
+              </button>
+            </form>
+            {importError && <p className="text-xs text-red-300">{importError}</p>}
+          </div>
         </div>
 
-        <div className="w-full lg:w-auto space-y-2">
-          <form onSubmit={(e) => void handleImportCode(e)} className="flex gap-2">
-            <input
-              type="text"
-              value={shareCodeInput}
-              onChange={(e) => setShareCodeInput(e.target.value.toUpperCase().slice(0, 10))}
-              placeholder={t.studioImportPlaceholder}
-              disabled={!isOnline || importingCode}
-              className="flex-1 lg:w-56 min-h-[44px] rounded-xl bg-[#060D1C] border border-white/15 px-3.5 font-mono-num text-sm uppercase tracking-wider text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E5B84B] disabled:opacity-50"
-            />
-            <button
-              type="submit"
-              disabled={!isOnline || importingCode || shareCodeInput.trim().length < 4}
-              className="min-h-[44px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] disabled:opacity-40 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              {importingCode ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-              {t.studioImportBtn}
-            </button>
-          </form>
-          {importError && <p className="text-xs text-red-300">{importError}</p>}
-        </div>
+        {/* Filter & Search Bar */}
+        {isOnline && (
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['all', 'geography', 'technology', 'science', 'culture', 'history'] as const).map(
+                (cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCommunityCat(cat)}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs font-medium border transition-colors ${
+                      communityCat === cat
+                        ? 'bg-[#E5B84B]/20 border-[#E5B84B] text-[#F2C964]'
+                        : 'bg-[#060D1C] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    {cat === 'all' ? hubCopy.allCats : t.categories[cat]}
+                  </button>
+                )
+              )}
+            </div>
+            <div className="relative sm:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={communitySearch}
+                onChange={(e) => setCommunitySearch(e.target.value.slice(0, 40))}
+                placeholder={hubCopy.searchPh}
+                className="w-full min-h-[36px] rounded-lg bg-[#060D1C] border border-white/10 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E5B84B]"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Community Deck Cards */}
+        {isOnline && communityDecks.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {communityDecks.slice(0, 6).map((deck) => {
+              const alreadySaved = Boolean(offlinePacks[`studio-${deck.shareCode.toLowerCase()}`]);
+              const isLiked = Boolean(likedCodes[deck.shareCode]);
+              return (
+                <div
+                  key={deck.shareCode}
+                  className="rounded-xl bg-[#060D1C] border border-white/10 p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <span className="font-mono-num text-[#F2C964] font-semibold">
+                        {deck.shareCode} · {t.categories[deck.accentTag]} · {deck.questionCount}Q
+                      </span>
+                      {deck.isFeatured && (
+                        <span className="text-emerald-300 font-semibold">{hubCopy.featured}</span>
+                      )}
+                    </div>
+                    <h3 className="font-display font-bold text-sm text-white">
+                      {deck.title[lang] || deck.title.en}
+                    </h3>
+                    <p className="text-xs text-slate-400 line-clamp-2">
+                      {deck.description[lang] || deck.description.en}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/8">
+                    <span className="text-[11px] text-slate-400 truncate">by {deck.authorName}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleLikeCommunityDeck(deck.shareCode)}
+                        className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-mono-num inline-flex items-center gap-1 transition-colors ${
+                          isLiked
+                            ? 'border-rose-400/50 bg-rose-500/15 text-rose-300'
+                            : 'border-white/10 bg-[#0E1A30] text-slate-300 hover:border-rose-400/40'
+                        }`}
+                      >
+                        <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-400' : ''}`} />
+                        {deck.likes}
+                      </button>
+                      {alreadySaved ? (
+                        <button
+                          type="button"
+                          onClick={() => onPlayPack(`studio-${deck.shareCode.toLowerCase()}`)}
+                          className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1"
+                        >
+                          <Play className="w-3 h-3" />
+                          {t.playWithPack}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={importingHubCode === deck.shareCode}
+                          onClick={() => void handleImportFromHub(deck.shareCode)}
+                          className="min-h-[34px] px-3 rounded-lg bg-[#E5B84B] text-[#060D1C] text-xs font-bold hover:bg-[#F2C964] disabled:opacity-50 inline-flex items-center gap-1"
+                        >
+                          {importingHubCode === deck.shareCode ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Download className="w-3 h-3" />
+                          )}
+                          {hubCopy.importNow}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {!isOnline && (
