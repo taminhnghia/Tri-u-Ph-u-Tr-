@@ -1,15 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  Check,
   Cloud,
   Crown,
+  Edit3,
+  Flame,
   Gift,
+  Infinity as InfinityIcon,
   Loader2,
   LogOut,
+  Mountain,
   PlusCircle,
   Shield,
+  Skull,
+  Swords,
   Trophy,
   Users,
+  X,
+  Zap,
 } from 'lucide-react';
 import {
   AVATAR_FRAMES,
@@ -37,7 +46,17 @@ interface LeaderboardViewProps {
   onJoinClan: (clan: ClanData) => Promise<void>;
   onLeaveClan: () => Promise<void>;
   onClaimClanChest: () => void;
+  onUpdateProfileIdentity?: (displayName: string, battleCry: string) => void;
 }
+
+type HallOfFameMetric =
+  | 'bestScore'
+  | 'pvpRating'
+  | 'tournamentCups'
+  | 'summitBestScore'
+  | 'endlessBestStreak'
+  | 'blitzBestScore'
+  | 'royaleWins';
 
 const CLAN_CHEST_GOAL = 2500;
 
@@ -58,12 +77,26 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   onJoinClan,
   onLeaveClan,
   onClaimClanChest,
+  onUpdateProfileIdentity,
 }) => {
   const t = TRANSLATIONS[lang];
   const [subTab, setSubTab] = useState<'global' | 'clans'>('global');
+  const [metricTab, setMetricTab] = useState<HallOfFameMetric>('bestScore');
   const [entries, setEntries] = useState<LeaderboardEntryData[]>([]);
   const [clans, setClans] = useState<ClanData[]>([]);
   const [loading, setLoading] = useState(false);
+  const [selectedRival, setSelectedRival] = useState<LeaderboardEntryData | null>(null);
+
+  // Inline Profile Identity Customizer
+  const [editingIdentity, setEditingIdentity] = useState(false);
+  const [draftName, setDraftName] = useState(profile.displayName);
+  const [draftCry, setDraftCry] = useState(profile.battleCry ?? '');
+  const [identitySaved, setIdentitySaved] = useState(false);
+
+  useEffect(() => {
+    setDraftName(profile.displayName);
+    setDraftCry(profile.battleCry ?? '');
+  }, [profile.displayName, profile.battleCry]);
 
   // Create Clan form state
   const [clanName, setClanName] = useState('');
@@ -111,6 +144,133 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const clanWeeklyPts = myClan ? myClan.weeklyPoints : 0;
   const chestPct = Math.min(100, Math.round((clanWeeklyPts / CLAN_CHEST_GOAL) * 100));
   const canClaimChest = Boolean(myClan) && clanWeeklyPts >= CLAN_CHEST_GOAL && !chestClaimedThisWeek;
+
+  const hofCopy = {
+    vi: {
+      editIdentity: 'Tùy chỉnh Danh Tính',
+      nameLabel: 'Tên hiển thị',
+      cryLabel: 'Khẩu hiệu chiến đấu (Battle Cry)',
+      cryPlaceholder: 'VD: Tri thức là sức mạnh tối thượng!',
+      saveBtn: 'Lưu hồ sơ',
+      saved: 'Đã lưu!',
+      rivalTitle: 'So Sánh Đối Thủ Trực Diện',
+      clickHint: 'Nhấn vào bất kỳ tuyển thủ nào để so sánh chỉ số đối đầu trực diện.',
+      youCol: 'Bạn',
+      rivalCol: 'Đối thủ',
+      tabs: {
+        bestScore: 'Tiền Thưởng',
+        pvpRating: 'PvP Elo',
+        tournamentCups: 'Cúp 8P',
+        summitBestScore: 'Lên Đỉnh',
+        endlessBestStreak: 'Vô Tận',
+        blitzBestScore: 'Tốc Chiến',
+        royaleWins: 'Sinh Tồn',
+      } as Record<HallOfFameMetric, string>,
+    },
+    en: {
+      editIdentity: 'Customize Profile',
+      nameLabel: 'Display Name',
+      cryLabel: 'Battle Cry Motto',
+      cryPlaceholder: 'e.g. Knowledge conquers all!',
+      saveBtn: 'Save Profile',
+      saved: 'Saved!',
+      rivalTitle: 'Head-to-Head Rival Comparison',
+      clickHint: 'Click any player card or row to inspect a head-to-head stat comparison.',
+      youCol: 'You',
+      rivalCol: 'Rival',
+      tabs: {
+        bestScore: 'Prize Money',
+        pvpRating: 'PvP Elo',
+        tournamentCups: '8P Cups',
+        summitBestScore: 'Summit 4R',
+        endlessBestStreak: 'Endless',
+        blitzBestScore: '60s Blitz',
+        royaleWins: 'Royale Wins',
+      } as Record<HallOfFameMetric, string>,
+    },
+    ja: {
+      editIdentity: 'プロフィール編集',
+      nameLabel: '表示名',
+      cryLabel: 'バトルクライ（一言）',
+      cryPlaceholder: '例：知識は最強の武器！',
+      saveBtn: '保存',
+      saved: '保存完了',
+      rivalTitle: 'ライバル直接対決ステータス比較',
+      clickHint: 'プレイヤーをクリックすると直接比較モーダルが開きます。',
+      youCol: 'あなた',
+      rivalCol: 'ライバル',
+      tabs: {
+        bestScore: '最高賞金',
+        pvpRating: 'PvPレート',
+        tournamentCups: '8人杯',
+        summitBestScore: '頂上4R',
+        endlessBestStreak: 'エンドレス',
+        blitzBestScore: '60秒連戦',
+        royaleWins: 'バトロワ勝',
+      } as Record<HallOfFameMetric, string>,
+    },
+    es: {
+      editIdentity: 'Personalizar Perfil',
+      nameLabel: 'Nombre visible',
+      cryLabel: 'Lema de Batalla',
+      cryPlaceholder: 'Ej. ¡El saber es poder!',
+      saveBtn: 'Guardar',
+      saved: '¡Guardado!',
+      rivalTitle: 'Comparación Cara a Cara',
+      clickHint: 'Haz clic en cualquier jugador para comparar sus estadísticas frente a ti.',
+      youCol: 'Tú',
+      rivalCol: 'Rival',
+      tabs: {
+        bestScore: 'Premio Máx',
+        pvpRating: 'Elo PvP',
+        tournamentCups: 'Copas 8P',
+        summitBestScore: 'Cumbre 4R',
+        endlessBestStreak: 'Infinito',
+        blitzBestScore: 'Relámpago',
+        royaleWins: 'Royale',
+      } as Record<HallOfFameMetric, string>,
+    },
+  }[lang];
+
+  const getMetricValue = (entry: LeaderboardEntryData, key: HallOfFameMetric): number => {
+    if (key === 'bestScore') return entry.bestScore ?? 0;
+    if (key === 'pvpRating') return entry.pvpRating ?? 1000;
+    if (key === 'tournamentCups') return entry.tournamentCups ?? 0;
+    if (key === 'summitBestScore') return entry.summitBestScore ?? 0;
+    if (key === 'endlessBestStreak') return entry.endlessBestStreak ?? 0;
+    if (key === 'blitzBestScore') return entry.blitzBestScore ?? 0;
+    return entry.royaleWins ?? 0;
+  };
+
+  const formatMetricValue = (val: number, key: HallOfFameMetric): string => {
+    if (key === 'bestScore') return formatScore(val, lang);
+    if (key === 'pvpRating') return `${val} RP`;
+    if (key === 'tournamentCups') return `${val} 🏆`;
+    if (key === 'summitBestScore') return `${val} pts`;
+    if (key === 'endlessBestStreak') return `×${val}`;
+    if (key === 'blitzBestScore') return `${val.toLocaleString()} pts`;
+    return `${val} ★`;
+  };
+
+  const sortedEntries = useMemo(() => {
+    return [...entries].sort((a, b) => {
+      const diff = getMetricValue(b, metricTab) - getMetricValue(a, metricTab);
+      if (diff !== 0) return diff;
+      return (b.bestScore ?? 0) - (a.bestScore ?? 0);
+    });
+  }, [entries, metricTab]);
+
+  const handleSaveIdentity = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = draftName.trim().slice(0, 36);
+    if (cleanName.length < 2 || !onUpdateProfileIdentity) return;
+    onUpdateProfileIdentity(cleanName, draftCry.trim().slice(0, 60));
+    setIdentitySaved(true);
+    setTimeout(() => {
+      setIdentitySaved(false);
+      setEditingIdentity(false);
+    }, 900);
+  };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,15 +388,103 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           </div>
         ) : (
           <div className="space-y-6">
+            {/* Hall of Fame 7-Category Filter Bar + Profile Identity Trigger */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'bestScore', icon: Trophy },
+                    { id: 'pvpRating', icon: Swords },
+                    { id: 'tournamentCups', icon: Crown },
+                    { id: 'summitBestScore', icon: Mountain },
+                    { id: 'endlessBestStreak', icon: InfinityIcon },
+                    { id: 'blitzBestScore', icon: Zap },
+                    { id: 'royaleWins', icon: Skull },
+                  ] as const
+                ).map(({ id, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setMetricTab(id)}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                      metricTab === id
+                        ? 'bg-[#E5B84B] text-[#060D1C]'
+                        : 'bg-[#0E1A30] border border-white/10 text-slate-300 hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {hofCopy.tabs[id]}
+                  </button>
+                ))}
+              </div>
+
+              {onUpdateProfileIdentity && (
+                <button
+                  type="button"
+                  onClick={() => setEditingIdentity((v) => !v)}
+                  className="min-h-[36px] px-3.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/40 text-xs font-semibold text-[#F2C964] hover:border-[#E5B84B] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  {hofCopy.editIdentity}
+                </button>
+              )}
+            </div>
+
+            {/* Inline Profile Identity Customizer */}
+            {editingIdentity && onUpdateProfileIdentity && (
+              <form
+                onSubmit={handleSaveIdentity}
+                className="rounded-2xl bg-[#11203B] border border-[#E5B84B]/40 p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+              >
+                <div className="md:col-span-4 space-y-1">
+                  <label className="text-xs text-slate-300 font-medium">{hofCopy.nameLabel}</label>
+                  <input
+                    type="text"
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value.slice(0, 36))}
+                    minLength={2}
+                    maxLength={36}
+                    required
+                    className="w-full min-h-[42px] rounded-xl bg-[#060D1C] border border-white/15 px-3 text-sm text-white focus:outline-none focus:border-[#E5B84B]"
+                  />
+                </div>
+                <div className="md:col-span-6 space-y-1">
+                  <label className="text-xs text-slate-300 font-medium">{hofCopy.cryLabel}</label>
+                  <input
+                    type="text"
+                    value={draftCry}
+                    onChange={(e) => setDraftCry(e.target.value.slice(0, 60))}
+                    maxLength={60}
+                    placeholder={hofCopy.cryPlaceholder}
+                    className="w-full min-h-[42px] rounded-xl bg-[#060D1C] border border-white/15 px-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E5B84B]"
+                  />
+                </div>
+                <div className="md:col-span-2 flex gap-2">
+                  <button
+                    type="submit"
+                    disabled={draftName.trim().length < 2}
+                    className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] disabled:opacity-40 inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    {identitySaved ? <Check className="w-4 h-4" /> : null}
+                    {identitySaved ? hofCopy.saved : hofCopy.saveBtn}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <p className="text-xs text-slate-400">{hofCopy.clickHint}</p>
+
             {/* Top 3 Highlight Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {entries.slice(0, 3).map((entry, idx) => {
+              {sortedEntries.slice(0, 3).map((entry, idx) => {
                 const frame = AVATAR_FRAMES[entry.equippedFrame ?? 'default'];
                 const division = computePvpDivision(entry.pvpRating ?? 1000);
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={entry.userId}
-                    className={`rounded-2xl border p-5 space-y-3 ${
+                    onClick={() => setSelectedRival(entry)}
+                    className={`text-left rounded-2xl border p-5 space-y-3 transition-colors hover:border-[#E5B84B]/70 ${
                       idx === 0
                         ? 'bg-[#132340] border-[#E5B84B]/50'
                         : 'bg-[#0E1A30] border-white/10'
@@ -279,46 +527,56 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                               {PLAYER_TITLES[entry.equippedTitle].label[lang]} ·{' '}
                             </span>
                           ) : null}
-                          S-Lv.{entry.seasonLevel ?? 1} · {t.tiers[entry.rankTier]} · {t.pvpDivisions[division]} ({entry.pvpRating ?? 1000} RP)
+                          S-Lv.{entry.seasonLevel ?? 1} · {t.tiers[entry.rankTier]} · {t.pvpDivisions[division]}
                         </div>
+                        {entry.battleCry && (
+                          <div className="text-[11px] italic text-amber-200/80 truncate mt-0.5">
+                            “{entry.battleCry}”
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="pt-2 border-t border-white/8 flex items-center justify-between">
                       <span className="font-mono-num text-lg font-bold text-[#F2C964]">
-                        {formatScore(entry.bestScore, lang)}
+                        {formatMetricValue(getMetricValue(entry, metricTab), metricTab)}
                       </span>
                       <span className="font-mono-num text-xs text-slate-400">
                         {t.questionLabel} {entry.highestLevel}/15
                       </span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
 
             {/* Full Standings Table */}
             <div className="rounded-2xl bg-[#0E1A30] border border-white/10 overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[640px]">
+              <table className="w-full text-left border-collapse min-w-[680px]">
                 <thead>
                   <tr className="border-b border-white/10 text-xs text-slate-400">
                     <th className="py-3.5 px-4 font-medium">{t.rankCol}</th>
                     <th className="py-3.5 px-4 font-medium">{t.playerCol}</th>
                     <th className="py-3.5 px-4 font-medium">{t.tierCol}</th>
                     <th className="py-3.5 px-4 font-medium text-right">{t.rankedMatchTag}</th>
-                    <th className="py-3.5 px-4 font-medium text-right">{t.blitzBestLabel}</th>
+                    <th className="py-3.5 px-4 font-medium text-right">{hofCopy.tabs.summitBestScore}</th>
                     <th className="py-3.5 px-4 font-medium text-right">{t.levelCol}</th>
-                    <th className="py-3.5 px-4 font-medium text-right">{t.scoreCol}</th>
+                    <th className="py-3.5 px-4 font-medium text-right text-[#F2C964]">
+                      {hofCopy.tabs[metricTab]}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/8 text-sm">
-                  {entries.map((entry, idx) => {
+                  {sortedEntries.map((entry, idx) => {
                     const isMe = entry.userId === currentUid;
                     const frame = AVATAR_FRAMES[entry.equippedFrame ?? 'default'];
                     const division = computePvpDivision(entry.pvpRating ?? 1000);
                     return (
                       <tr
                         key={entry.userId}
-                        className={isMe ? 'bg-[#E5B84B]/10' : 'hover:bg-white/[0.02]'}
+                        onClick={() => setSelectedRival(entry)}
+                        className={`cursor-pointer transition-colors ${
+                          isMe ? 'bg-[#E5B84B]/10 hover:bg-[#E5B84B]/15' : 'hover:bg-white/[0.04]'
+                        }`}
                       >
                         <td className="py-3.5 px-4 font-mono-num font-bold text-slate-300">
                           {String(idx + 1).padStart(2, '0')}
@@ -349,14 +607,13 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                                 {entry.displayName}
                                 {isMe ? ` (${t.youLabel})` : ''}
                               </div>
-                              {(entry.equippedTitle && entry.equippedTitle !== 'none') || (entry.seasonLevel ?? 1) > 1 ? (
-                                <div className="text-[11px] text-slate-400 truncate">
-                                  {entry.equippedTitle && entry.equippedTitle !== 'none'
-                                    ? `${PLAYER_TITLES[entry.equippedTitle].label[lang]} · `
-                                    : ''}
-                                  <span className="font-mono-num text-sky-300">S-Lv.{entry.seasonLevel ?? 1}</span>
-                                </div>
-                              ) : null}
+                              <div className="text-[11px] text-slate-400 truncate max-w-[240px]">
+                                {entry.equippedTitle && entry.equippedTitle !== 'none'
+                                  ? `${PLAYER_TITLES[entry.equippedTitle].label[lang]} · `
+                                  : ''}
+                                <span className="font-mono-num text-sky-300">S-Lv.{entry.seasonLevel ?? 1}</span>
+                                {entry.battleCry ? ` · “${entry.battleCry}”` : ''}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -367,15 +624,15 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                           {t.pvpDivisions[division]} · {entry.pvpRating ?? 1000}
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono-num text-xs text-amber-300">
-                          {(entry.blitzBestScore ?? 0) > 0
-                            ? `${entry.blitzBestScore.toLocaleString()} pts`
+                          {(entry.summitBestScore ?? 0) > 0
+                            ? `${entry.summitBestScore} pts`
                             : '—'}
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono-num text-slate-300">
                           {entry.highestLevel}/15
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono-num font-bold text-[#F2C964]">
-                          {formatScore(entry.bestScore, lang)}
+                          {formatMetricValue(getMetricValue(entry, metricTab), metricTab)}
                         </td>
                       </tr>
                     );
@@ -571,6 +828,110 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Head-to-Head Rival Profile Comparison Modal */}
+      {selectedRival && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setSelectedRival(null)}
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl bg-[#0E1A30] border border-[#E5B84B]/40 p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-white/10">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-12 h-12 rounded-full bg-[#060D1C] overflow-hidden flex items-center justify-center text-base font-bold text-[#F2C964] shrink-0 ${
+                    AVATAR_FRAMES[selectedRival.equippedFrame ?? 'default'].ringClass
+                  }`}
+                >
+                  {selectedRival.photoUrl ? (
+                    <img
+                      src={selectedRival.photoUrl}
+                      alt={selectedRival.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    selectedRival.displayName.slice(0, 1).toUpperCase()
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs text-[#F2C964] font-semibold flex items-center gap-1.5">
+                    <Flame className="w-3.5 h-3.5" />
+                    {hofCopy.rivalTitle}
+                  </div>
+                  <h3 className="font-display font-bold text-lg text-white truncate">
+                    {selectedRival.clanTag ? `[${selectedRival.clanTag}] ` : ''}
+                    {selectedRival.displayName}
+                  </h3>
+                  {selectedRival.battleCry && (
+                    <p className="text-xs italic text-amber-200/90 truncate">
+                      “{selectedRival.battleCry}”
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRival(null)}
+                className="min-h-[38px] min-w-[38px] rounded-xl bg-[#060D1C] border border-white/10 text-slate-400 hover:text-white flex items-center justify-center shrink-0"
+                aria-label={t.close}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-xs font-semibold px-1">
+              <span className="text-sky-300">
+                {hofCopy.youCol}: {profile.displayName}
+              </span>
+              <span className="text-[#F2C964]">
+                {hofCopy.rivalCol}: {selectedRival.displayName}
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {(
+                [
+                  { key: 'bestScore', myVal: profile.bestScore, rivalVal: selectedRival.bestScore },
+                  { key: 'pvpRating', myVal: profile.pvpRating, rivalVal: selectedRival.pvpRating },
+                  { key: 'tournamentCups', myVal: profile.tournamentCups ?? 0, rivalVal: selectedRival.tournamentCups ?? 0 },
+                  { key: 'summitBestScore', myVal: profile.summitBestScore ?? 0, rivalVal: selectedRival.summitBestScore ?? 0 },
+                  { key: 'endlessBestStreak', myVal: profile.endlessBestStreak ?? 0, rivalVal: selectedRival.endlessBestStreak ?? 0 },
+                  { key: 'blitzBestScore', myVal: profile.blitzBestScore ?? 0, rivalVal: selectedRival.blitzBestScore ?? 0 },
+                  { key: 'royaleWins', myVal: profile.royaleWins ?? 0, rivalVal: selectedRival.royaleWins ?? 0 },
+                ] as { key: HallOfFameMetric; myVal: number; rivalVal: number }[]
+              ).map((row) => {
+                const total = Math.max(1, row.myVal + row.rivalVal);
+                const myPct = Math.round((row.myVal / total) * 100);
+                const youLead = row.myVal >= row.rivalVal;
+                return (
+                  <div key={row.key} className="rounded-xl bg-[#060D1C] border border-white/10 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className={`font-mono-num font-bold ${youLead ? 'text-emerald-300' : 'text-slate-300'}`}>
+                        {formatMetricValue(row.myVal, row.key)}
+                      </span>
+                      <span className="text-slate-400 font-medium">{hofCopy.tabs[row.key]}</span>
+                      <span className={`font-mono-num font-bold ${!youLead ? 'text-[#F2C964]' : 'text-slate-300'}`}>
+                        {formatMetricValue(row.rivalVal, row.key)}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-white/10 overflow-hidden flex">
+                      <div
+                        className="h-full bg-sky-400 transition-all"
+                        style={{ width: `${row.myVal === 0 && row.rivalVal === 0 ? 50 : myPct}%` }}
+                      />
+                      <div className="h-full bg-[#E5B84B] flex-1" />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

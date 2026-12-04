@@ -1,9 +1,12 @@
-import React from 'react';
-import type { VisualSpec } from '../types/game.ts';
+import React, { useEffect, useRef, useState } from 'react';
+import { Volume2 } from 'lucide-react';
+import { soundEngine } from '../lib/soundEngine.ts';
+import type { LandmarkVisualId, Language, VisualSpec } from '../types/game.ts';
 
 interface QuestionVisualProps {
   visual?: VisualSpec;
   compact?: boolean;
+  lang?: Language;
 }
 
 function renderFlag(code: string) {
@@ -290,7 +293,127 @@ function renderOrbit(highlightIndex: number) {
   );
 }
 
-export const QuestionVisual: React.FC<QuestionVisualProps> = ({ visual, compact = false }) => {
+function renderLandmark(landmark: LandmarkVisualId) {
+  return (
+    <svg viewBox="0 0 260 130" className="w-full h-full" role="img" aria-label="Architectural landmark visual">
+      <rect width="260" height="130" rx="12" fill="#060D1C" />
+      <line x1="20" y1="112" x2="240" y2="112" stroke="rgba(255,255,255,0.2)" strokeWidth="1.5" />
+      {landmark === 'eiffel' && (
+        <g stroke="#E5B84B" strokeWidth="2.2" fill="none">
+          <path d="M130,14 L125,52 L114,82 L90,112 M130,14 L135,52 L146,82 L170,112" />
+          <line x1="117" y1="54" x2="143" y2="54" />
+          <line x1="106" y1="80" x2="154" y2="80" />
+          <path d="M108,112 A22,20 0 0,1 152,112" />
+          <line x1="130" y1="8" x2="130" y2="18" stroke="#F2C964" />
+        </g>
+      )}
+      {landmark === 'pyramid' && (
+        <g>
+          <polygon points="98,36 168,112 28,112" fill="rgba(229,184,75,0.2)" stroke="#E5B84B" strokeWidth="2.2" />
+          <polygon points="175,54 228,112 122,112" fill="rgba(242,201,100,0.14)" stroke="#F2C964" strokeWidth="2" />
+          <line x1="98" y1="36" x2="118" y2="112" stroke="#E5B84B" strokeWidth="1.5" opacity="0.65" />
+          <circle cx="206" cy="28" r="11" fill="#F59E0B" opacity="0.85" />
+        </g>
+      )}
+      {landmark === 'taj' && (
+        <g stroke="#E2E8F0" strokeWidth="1.8" fill="rgba(226,232,240,0.12)">
+          <rect x="78" y="68" width="104" height="44" />
+          <path d="M104,68 C104,34 130,26 130,18 C130,26 156,34 156,68 Z" fill="rgba(229,184,75,0.2)" stroke="#F2C964" />
+          <path d="M118,112 L118,86 A12,12 0 0,1 142,86 L142,112" />
+          <rect x="52" y="46" width="8" height="66" />
+          <rect x="200" y="46" width="8" height="66" />
+          <circle cx="88" cy="60" r="8" />
+          <circle cx="172" cy="60" r="8" />
+        </g>
+      )}
+      {landmark === 'torii' && (
+        <g fill="rgba(239,68,68,0.22)" stroke="#EF4444" strokeWidth="2.5">
+          <path d="M56,30 Q130,40 204,30 L198,40 Q130,48 62,40 Z" />
+          <rect x="72" y="52" width="116" height="8" />
+          <rect x="86" y="38" width="12" height="74" />
+          <rect x="162" y="38" width="12" height="74" />
+          <rect x="124" y="40" width="12" height="14" fill="#E5B84B" stroke="none" />
+        </g>
+      )}
+      {landmark === 'colosseum' && (
+        <g stroke="#E5B84B" strokeWidth="2" fill="rgba(229,184,75,0.12)">
+          <path d="M46,112 L46,42 L152,42 L176,68 L214,68 L214,112 Z" />
+          {[62, 86, 110, 134, 158, 184].map((x) => (
+            <path key={`b-${x}`} d={`M${x},112 L${x},92 A7,7 0 0,1 ${x + 14},92 L${x + 14},112`} fill="#060D1C" />
+          ))}
+          {[62, 86, 110, 134].map((x) => (
+            <path key={`t-${x}`} d={`M${x},74 L${x},58 A7,7 0 0,1 ${x + 14},58 L${x + 14},74`} fill="#060D1C" />
+          ))}
+        </g>
+      )}
+      {landmark === 'onepillar' && (
+        <g stroke="#E5B84B" strokeWidth="2" fill="rgba(229,184,75,0.16)">
+          <rect x="122" y="72" width="16" height="40" />
+          <polygon points="82,72 178,72 162,56 98,56" />
+          <path d="M72,56 Q130,24 188,56 L172,42 Q130,18 88,42 Z" />
+          <path d="M52,112 Q130,104 208,112" stroke="#38BDF8" fill="none" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+const AudioTriviaPlayer: React.FC<{ preset: string; label: string; compact?: boolean }> = ({
+  preset,
+  label,
+  compact,
+}) => {
+  const [playing, setPlaying] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setPlaying(false);
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [preset]);
+
+  const handlePlay = () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    const ms = soundEngine.playAudioTrivia(preset);
+    setPlaying(true);
+    timerRef.current = setTimeout(() => setPlaying(false), Math.max(900, ms));
+  };
+
+  const bars = [35, 65, 90, 55, 100, 72, 42, 85, 60, 48, 92, 50];
+
+  return (
+    <div className="flex justify-center">
+      <div
+        className={`w-full ${
+          compact ? 'max-w-xs p-3' : 'max-w-md p-4'
+        } rounded-xl border border-[#E5B84B]/40 bg-[#060D1C] flex items-center justify-between gap-4`}
+      >
+        <button
+          type="button"
+          onClick={handlePlay}
+          className="min-h-[44px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+        >
+          <Volume2 className={`w-4 h-4 ${playing ? 'animate-pulse' : ''}`} />
+          <span>{label}</span>
+        </button>
+        <div className="flex items-end gap-1 h-9 flex-1 justify-end" aria-hidden="true">
+          {bars.map((h, i) => (
+            <div
+              key={i}
+              className={`w-1.5 rounded-full transition-all duration-200 ${
+                playing ? 'bg-[#E5B84B]' : 'bg-sky-400/40'
+              }`}
+              style={{ height: `${playing ? Math.max(22, ((h + i * 17) % 100)) : Math.round(h * 0.45)}%` }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const QuestionVisual: React.FC<QuestionVisualProps> = ({ visual, compact = false, lang = 'vi' }) => {
   if (!visual) return null;
 
   if (visual.kind === 'flag') {
@@ -363,6 +486,57 @@ export const QuestionVisual: React.FC<QuestionVisualProps> = ({ visual, compact 
           })}
         </div>
       </div>
+    );
+  }
+
+  if (visual.kind === 'element') {
+    return (
+      <div className="flex justify-center">
+        <div
+          className={`${
+            compact ? 'w-32 h-32 p-2.5' : 'w-36 h-36 p-3.5'
+          } rounded-xl border-2 border-[#E5B84B]/60 bg-[#060D1C] flex flex-col justify-between text-center`}
+        >
+          <div className="flex items-center justify-between font-mono-num text-[11px] text-sky-300">
+            <span className="font-bold">{visual.atomicNumber}</span>
+            <span className="text-slate-400">{visual.mass}</span>
+          </div>
+          <div className="font-display text-4xl font-extrabold text-[#F2C964] tracking-tight">
+            {visual.symbol}
+          </div>
+          <div className="text-[11px] font-medium text-slate-300 truncate">{visual.group}</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (visual.kind === 'landmark') {
+    return (
+      <div className="flex justify-center">
+        <div
+          className={`${
+            compact ? 'w-56 h-28' : 'w-72 h-36'
+          } rounded-xl overflow-hidden border border-white/15 bg-[#060D1C]`}
+        >
+          {renderLandmark(visual.landmark)}
+        </div>
+      </div>
+    );
+  }
+
+  if (visual.kind === 'audio') {
+    const fallbackLabel: Record<Language, string> = {
+      vi: 'Nghe đoạn âm thanh',
+      en: 'Play Audio Clue',
+      ja: '音声を再生',
+      es: 'Escuchar pista',
+    };
+    return (
+      <AudioTriviaPlayer
+        preset={visual.preset}
+        label={visual.label || fallbackLabel[lang]}
+        compact={compact}
+      />
     );
   }
 

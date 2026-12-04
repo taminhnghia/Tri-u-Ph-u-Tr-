@@ -13,6 +13,7 @@ import {
 import {
   explainQuestionWithAi,
   generateAiPackFromNotes,
+  generateAiStudyCoach,
   generateAiTopicPack,
 } from './src/server/aiPackGenerator.ts';
 import type {
@@ -37,11 +38,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const ROUND_DURATION_MS = 20_000;
+const HOST_ROUND_DURATION_MS = 30_000;
 const ROYALE_ROUND_DURATION_MS = 14_000;
 const REVEAL_DURATION_MS = 3_800;
 const MAX_PLAYERS_CLASSIC = 8;
 const MAX_PLAYERS_ROYALE = 10;
 const MAX_PLAYERS_TEAM = 4;
+const MAX_PLAYERS_HOST = 40;
 
 const VALID_EMOTES: EmoteId[] = ['clap', 'fire', 'shock', 'brain', 'sweat', 'crown'];
 const VALID_QUICK_CHATS: QuickChatId[] = [
@@ -94,9 +97,12 @@ interface InternalSpectator {
 
 interface InternalRoom {
   code: string;
-  mode: 'classic' | 'royale' | 'team';
+  mode: 'classic' | 'royale' | 'team' | 'host';
   isPublic: boolean;
   isRanked?: boolean;
+  hostControlled?: boolean;
+  deckTitle?: string;
+  customQuestions?: Question[];
   potGold: number;
   suddenSaveNotice: boolean;
   hostId: string;
@@ -433,11 +439,24 @@ function serializeRoom(room: InternalRoom): MultiplayerRoomState {
         )
       : undefined;
 
+  const answerDistribution: [number, number, number, number] = [0, 0, 0, 0];
+  if (room.status === 'reveal' || room.hostControlled) {
+    for (const p of room.players.values()) {
+      if (room.hostControlled && p.id === room.hostId) continue;
+      if (p.answerIndex !== null && p.answerIndex >= 0 && p.answerIndex <= 3) {
+        answerDistribution[p.answerIndex] += 1;
+      }
+    }
+  }
+
   return {
     code: room.code,
     mode: room.mode,
     isPublic: room.isPublic,
     isRanked: Boolean(room.isRanked),
+    hostControlled: Boolean(room.hostControlled),
+    deckTitle: room.deckTitle,
+    answerDistribution,
     potGold: room.potGold,
     aliveCount: sortedPlayers.filter((p) => !p.eliminated).length,
     suddenSaveNotice: room.suddenSaveNotice,
@@ -697,7 +716,12 @@ function advanceToNextRound(room: InternalRoom): void {
 
   room.currentRound += 1;
   room.status = 'question';
-  const durationMs = room.mode === 'royale' ? ROYALE_ROUND_DURATION_MS : ROUND_DURATION_MS;
+  const durationMs =
+    room.mode === 'royale'
+      ? ROYALE_ROUND_DURATION_MS
+      : room.mode === 'host'
+        ? HOST_ROUND_DURATION_MS
+        : ROUND_DURATION_MS;
   room.roundEndsAt = Date.now() + durationMs;
 
   for (const player of room.players.values()) {
@@ -731,7 +755,12 @@ function revealCurrentRound(room: InternalRoom): void {
   }
 
   const endAt = room.roundEndsAt ?? Date.now();
-  const durationMs = room.mode === 'royale' ? ROYALE_ROUND_DURATION_MS : ROUND_DURATION_MS;
+  const durationMs =
+    room.mode === 'royale'
+      ? ROYALE_ROUND_DURATION_MS
+      : room.mode === 'host'
+        ? HOST_ROUND_DURATION_MS
+        : ROUND_DURATION_MS;
   const basePoints = question.difficulty === 1 ? 1000 : question.difficulty === 2 ? 2000 : 3500;
 
   if (room.mode === 'royale') {
@@ -764,6 +793,9 @@ function revealCurrentRound(room: InternalRoom): void {
     }
   } else {
     for (const player of room.players.values()) {
+      if (room.hostControlled && player.id === room.hostId) {
+        continue;
+      }
       if (player.answerIndex === question.correctIndex) {
         const remainingMs = Math.max(0, endAt - (player.answeredAt ?? endAt));
         const speedBonus = Math.round((remainingMs / durationMs) * 600);
@@ -784,12 +816,14 @@ function revealCurrentRound(room: InternalRoom): void {
   }
 
   room.status = 'reveal';
-  room.roundEndsAt = Date.now() + REVEAL_DURATION_MS;
+  room.roundEndsAt = room.hostControlled ? null : Date.now() + REVEAL_DURATION_MS;
   broadcastRoom(room);
 
-  room.revealTimer = setTimeout(() => {
-    advanceToNextRound(room);
-  }, REVEAL_DURATION_MS);
+  if (!room.hostControlled) {
+    room.revealTimer = setTimeout(() => {
+      advanceToNextRound(room);
+    }, REVEAL_DURATION_MS);
+  }
 }
 
 function removePlayerFromRoom(ws: WebSocket): void {
@@ -855,7 +889,7 @@ async function startServer() {
 
   app.get('/api/packs', (_req, res) => {
     res.json({
-      currentWeek: 61,
+      currentWeek: 66,
       nextDropIso: getNextSundayMidnightIso(),
       packs: QUESTION_PACKS_META,
     });
@@ -947,6 +981,43 @@ async function startServer() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to generate pack from notes.';
       console.error('AI notes-to-quiz error:', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/study-coach', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        weakCategories?: unknown;
+        recentMistakes?: unknown;
+        lang?: unknown;
+      };
+      const lang = sanitizeLang(body.lang);
+      const weakCategories = Array.isArray(body.weakCategories)
+        ? body.weakCategories.slice(0, 6).map((item: unknown) => {
+            const rec = (item ?? {}) as Record<string, unknown>;
+            return {
+              category: sanitizeCategory(rec.category),
+              accuracy: Math.max(0, Math.min(100, Math.round(Number(rec.accuracy) || 0))),
+              total: Math.max(0, Math.round(Number(rec.total) || 0)),
+            };
+          })
+        : [];
+      const recentMistakes = Array.isArray(body.recentMistakes)
+        ? body.recentMistakes.slice(0, 10).map((item: unknown) => {
+            const rec = (item ?? {}) as Record<string, unknown>;
+            return {
+              questionText: sanitizeText(rec.questionText, 180, ''),
+              category: sanitizeCategory(rec.category),
+              correctAnswer: sanitizeText(rec.correctAnswer, 100, ''),
+            };
+          }).filter((m) => m.questionText.length > 0)
+        : [];
+      const coach = await generateAiStudyCoach({ weakCategories, recentMistakes, lang });
+      res.json({ coach });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to generate AI Study Coach analysis.';
+      console.error('AI study coach error:', message);
       res.status(500).json({ error: message });
     }
   });
@@ -1130,6 +1201,7 @@ async function startServer() {
         publicList.push({
           code: room.code,
           mode: room.mode,
+          deckTitle: room.deckTitle,
           hostName: host?.name ?? 'Host',
           playerCount: Array.from(room.players.values()).filter((p) => p.connected).length,
           maxPlayers:
@@ -1137,7 +1209,9 @@ async function startServer() {
               ? MAX_PLAYERS_ROYALE
               : room.mode === 'team'
                 ? MAX_PLAYERS_TEAM
-                : MAX_PLAYERS_CLASSIC,
+                : room.mode === 'host'
+                  ? MAX_PLAYERS_HOST
+                  : MAX_PLAYERS_CLASSIC,
           spectatorCount: room.spectators.size,
           totalRounds: room.totalRounds,
           lang: room.lang,
@@ -1441,21 +1515,46 @@ async function startServer() {
         const pvpRating = sanitizeRating(msg.pvpRating);
         const equippedFrame = sanitizeFrame(msg.equippedFrame);
         const clanTag = sanitizeClanTag(msg.clanTag);
-        const mode: 'classic' | 'royale' | 'team' =
-          msg.mode === 'royale' ? 'royale' : msg.mode === 'team' ? 'team' : 'classic';
+        const mode: 'classic' | 'royale' | 'team' | 'host' =
+          msg.mode === 'royale'
+            ? 'royale'
+            : msg.mode === 'team'
+              ? 'team'
+              : msg.mode === 'host'
+                ? 'host'
+                : 'classic';
+        const customQuestionsRaw = Array.isArray(msg.customQuestions)
+          ? (msg.customQuestions as Question[]).slice(0, 15)
+          : [];
+        const customQuestions: Question[] | undefined =
+          customQuestionsRaw.length >= 5
+            ? customQuestionsRaw.map((q, idx) => ({
+                ...q,
+                id: typeof q.id === 'string' && q.id ? q.id : `mc-q-${idx + 1}`,
+                packId: typeof q.packId === 'string' ? q.packId : 'custom-host',
+                category: sanitizeCategory(q.category),
+                difficulty: (q.difficulty === 1 || q.difficulty === 2 || q.difficulty === 3 ? q.difficulty : 1) as 1 | 2 | 3,
+                correctIndex: (Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex <= 3 ? q.correctIndex : 0) as 0 | 1 | 2 | 3,
+              }))
+            : undefined;
         const totalRounds =
           mode === 'royale'
             ? 12
             : mode === 'team'
               ? 8
-              : msg.totalRounds === 5 || msg.totalRounds === 10 || msg.totalRounds === 15
-                ? msg.totalRounds
-                : 10;
+              : customQuestions
+                ? Math.min(customQuestions.length, typeof msg.totalRounds === 'number' && msg.totalRounds >= 5 ? msg.totalRounds : customQuestions.length)
+                : msg.totalRounds === 5 || msg.totalRounds === 10 || msg.totalRounds === 15
+                  ? msg.totalRounds
+                  : 10;
         const isPublic = Boolean(msg.isPublic);
         const lang = sanitizeLang(msg.lang);
-        const packId = sanitizeText(msg.packId, 40, 'all');
+        const packId = sanitizeText(msg.packId, 60, 'all');
+        const deckTitle = sanitizeText(msg.deckTitle, 80, '');
 
-        const code = generateRoomCode(mode === 'royale' ? 'BR' : mode === 'team' ? 'TM' : '');
+        const code = generateRoomCode(
+          mode === 'royale' ? 'BR' : mode === 'team' ? 'TM' : mode === 'host' ? 'MC' : ''
+        );
         const hostPlayer: InternalPlayer = {
           id: playerId,
           name: playerName,
@@ -1487,6 +1586,9 @@ async function startServer() {
           mode,
           isPublic,
           isRanked: false,
+          hostControlled: mode === 'host',
+          deckTitle: deckTitle || undefined,
+          customQuestions,
           potGold: mode === 'royale' ? 500 : mode === 'team' ? 320 : 0,
           suddenSaveNotice: false,
           hostId: playerId,
@@ -1551,7 +1653,9 @@ async function startServer() {
             ? MAX_PLAYERS_ROYALE
             : room.mode === 'team'
               ? MAX_PLAYERS_TEAM
-              : MAX_PLAYERS_CLASSIC;
+              : room.mode === 'host'
+                ? MAX_PLAYERS_HOST
+                : MAX_PLAYERS_CLASSIC;
         if (room.players.size >= maxPlayers) {
           sendError(ws, 'ROOM_FULL');
           return;
@@ -1695,7 +1799,10 @@ async function startServer() {
         for (const [id, p] of room.players.entries()) {
           if (p.isBot) room.players.delete(id);
         }
-        room.questions = selectMatchQuestions(room.packId, room.totalRounds);
+        room.questions =
+          room.customQuestions && room.customQuestions.length >= 5
+            ? room.customQuestions.slice(0, room.totalRounds)
+            : selectMatchQuestions(room.packId, room.totalRounds);
         room.currentRound = 0;
         room.suddenSaveNotice = false;
         for (const p of room.players.values()) {
@@ -1717,13 +1824,25 @@ async function startServer() {
         return;
       }
 
+      if (type === 'host_reveal_now' && room.hostId === player.id && room.hostControlled && room.status === 'question') {
+        revealCurrentRound(room);
+        return;
+      }
+
+      if (type === 'host_next_question' && room.hostId === player.id && room.hostControlled && room.status === 'reveal') {
+        advanceToNextRound(room);
+        return;
+      }
+
       if (type === 'use_double' && room.status === 'question' && !player.answeredCurrent && !player.eliminated) {
+        if (room.hostControlled && player.id === room.hostId) return;
         player.doubleActive = true;
         broadcastRoom(room);
         return;
       }
 
       if (type === 'submit_answer' && room.status === 'question' && !player.answeredCurrent && !player.eliminated) {
+        if (room.hostControlled && player.id === room.hostId) return;
         const answerIndex = Number(msg.answerIndex);
         if (!Number.isInteger(answerIndex) || answerIndex < 0 || answerIndex > 3) return;
         player.answerIndex = answerIndex;
@@ -1732,7 +1851,7 @@ async function startServer() {
         broadcastRoom(room);
 
         const activePlayers = Array.from(room.players.values()).filter(
-          (p) => p.connected && !p.eliminated
+          (p) => p.connected && !p.eliminated && !(room.hostControlled && p.id === room.hostId)
         );
         if (activePlayers.length > 0 && activePlayers.every((p) => p.answeredCurrent)) {
           revealCurrentRound(room);

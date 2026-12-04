@@ -10,6 +10,7 @@ import type {
 import { EXTENDED_QUESTIONS } from './questionsExtended.ts';
 import { WAVE3_QUESTIONS } from './questionsWave3.ts';
 import { WAVE4_PACKS_META, WAVE4_QUESTIONS } from './questionsWave4.ts';
+import { WAVE5_PACKS_META, WAVE5_QUESTIONS } from './questionsWave5.ts';
 
 export const ASSETS = {
   studioStage: '/src/assets/images/studio_arena_stage_1796226349602.jpg',
@@ -348,6 +349,7 @@ export const QUESTION_PACKS_META: QuestionPackMeta[] = [
     },
   },
   ...WAVE4_PACKS_META,
+  ...WAVE5_PACKS_META,
 ];
 
 const BASE_QUESTIONS: Question[] = [
@@ -1760,6 +1762,7 @@ export const ALL_QUESTIONS: Question[] = [
   ...EXTENDED_QUESTIONS,
   ...WAVE3_QUESTIONS,
   ...WAVE4_QUESTIONS,
+  ...WAVE5_QUESTIONS,
 ];
 
 export function getQuestionsForPacks(packIds: string[]): Question[] {

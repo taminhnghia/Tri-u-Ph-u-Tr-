@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpenCheck, Check, Layers, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import { BookOpenCheck, Brain, Check, Layers, Loader2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
 import { AiExplainCard } from './AiExplainCard.tsx';
 import { TRANSLATIONS } from '../data/i18n.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
@@ -9,6 +9,7 @@ import type {
   Question,
   QuestionCategory,
   QuestionPackFull,
+  StudyCoachResponse,
   WrongAnswerRecord,
 } from '../types/game.ts';
 
@@ -22,6 +23,7 @@ interface StudyNotebookModalProps {
   onPracticeMistakes: () => void;
   onClearMistake: (questionId: string) => void;
   onFlashcardReviewed: () => void;
+  onPlayCoachPack?: (pack: QuestionPackFull) => void;
 }
 
 const AXES: QuestionCategory[] = [
@@ -112,16 +114,100 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
   onPracticeMistakes,
   onClearMistake,
   onFlashcardReviewed,
+  onPlayCoachPack,
 }) => {
   const t = TRANSLATIONS[lang];
   const fc = FLASH_COPY[lang];
-  const [mode, setMode] = useState<'list' | 'flashcard'>('list');
+  const [mode, setMode] = useState<'list' | 'flashcard' | 'coach'>('list');
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachError, setCoachError] = useState<string | null>(null);
+  const [coachResult, setCoachResult] = useState<StudyCoachResponse | null>(null);
   const [sourceId, setSourceId] = useState<string>(
     wrongAnswers.length > 0 ? 'mistakes' : 'core-classic'
   );
   const [flipped, setFlipped] = useState(false);
   const [queueOrder, setQueueOrder] = useState<string[]>([]);
   const [reviewedSession, setReviewedSession] = useState(0);
+
+  const coachCopy = {
+    vi: {
+      tab: 'AI Gia Sư',
+      title: 'Phân Tích Điểm Yếu & Luyện Vá Lỗ Hổng',
+      desc: 'AI đọc biểu đồ Radar 8 lĩnh vực và sổ tay câu sai để lập kế hoạch ôn tập + tạo riêng bộ 10 câu hỏi luyện tập cho bạn.',
+      btn: 'Phân Tích & Tạo Bộ Đề Riêng',
+      loading: 'AI Gia Sư đang phân tích dữ liệu học tập...',
+      playDrill: 'Luyện Ngay Bộ Đề Vá Lỗ Hổng (10 câu)',
+      mnemonic: 'Mẹo ghi nhớ',
+      offlineHint: 'Cần kết nối mạng để AI Gia Sư tạo kế hoạch học tập.',
+    },
+    en: {
+      tab: 'AI Coach',
+      title: 'Weakness Diagnostics & Targeted Drill',
+      desc: 'AI analyzes your 8-axis Radar mastery and mistake history to craft tailored mnemonics and a custom 10-question drill.',
+      btn: 'Analyze & Build Personal Drill',
+      loading: 'AI Study Coach is crafting your study plan...',
+      playDrill: 'Launch Targeted 10-Question Drill',
+      mnemonic: 'Memory Hook',
+      offlineHint: 'Internet connection is required to run AI Study Coach.',
+    },
+    ja: {
+      tab: 'AIコーチ',
+      title: '弱点分析＆パーソナル特訓ドリル',
+      desc: '8分野レーダーと間違い履歴からAIが学習アドバイスと専用10問ドリルを作成します。',
+      btn: '弱点分析＆専用ドリル作成',
+      loading: 'AIコーチが学習データを分析中...',
+      playDrill: '弱点補強ドリル(10問)を今すぐ開始',
+      mnemonic: '暗記のコツ',
+      offlineHint: 'AIコーチの利用にはオンライン接続が必要です。',
+    },
+    es: {
+      tab: 'Coach IA',
+      title: 'Diagnóstico de Debilidades y Práctica Dirigida',
+      desc: 'La IA analiza tu radar de 8 áreas y tus errores para darte trucos de memoria y un mazo de 10 preguntas a medida.',
+      btn: 'Analizar y Crear Práctica Personal',
+      loading: 'El Coach IA está preparando tu plan...',
+      playDrill: 'Jugar Mazo de Refuerzo (10 preguntas)',
+      mnemonic: 'Truco de memoria',
+      offlineHint: 'Se requiere conexión a internet para usar el Coach IA.',
+    },
+  }[lang];
+
+  const handleRunAiCoach = async () => {
+    if (!isOnline || coachLoading) return;
+    setCoachLoading(true);
+    setCoachError(null);
+    try {
+      const weakCategories = AXES.map((cat) => {
+        const s = categoryStats[cat] ?? { correct: 0, total: 0 };
+        const accuracy = s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0;
+        return { category: cat, accuracy, total: s.total };
+      })
+        .sort((a, b) => (a.total === 0 ? 1 : 0) - (b.total === 0 ? 1 : 0) || a.accuracy - b.accuracy)
+        .slice(0, 4);
+
+      const recentMistakes = wrongAnswers.slice(0, 8).map((r) => ({
+        questionText: r.question.text[lang] || r.question.text.en,
+        category: r.question.category,
+        correctAnswer: r.question.options[lang]?.[r.question.correctIndex] || '',
+      }));
+
+      const res = await fetch('/api/ai/study-coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ weakCategories, recentMistakes, lang }),
+      });
+      const data = (await res.json()) as { coach?: StudyCoachResponse; error?: string };
+      if (!res.ok || !data.coach) {
+        throw new Error(data.error || 'Unable to generate AI Study Coach plan.');
+      }
+      setCoachResult(data.coach);
+      soundEngine.playCorrect();
+    } catch (err) {
+      setCoachError(err instanceof Error ? err.message : 'AI Coach failed.');
+    } finally {
+      setCoachLoading(false);
+    }
+  };
 
   const packList = useMemo(() => Object.values(offlinePacks), [offlinePacks]);
 
@@ -240,6 +326,17 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
               >
                 <Layers className="w-3.5 h-3.5" />
                 {fc.tabFlash}
+              </button>
+              <button
+                onClick={() => setMode('coach')}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 whitespace-nowrap ${
+                  mode === 'coach'
+                    ? 'bg-cyan-400 text-[#060D1C]'
+                    : 'text-cyan-300 hover:text-white'
+                }`}
+              >
+                <Brain className="w-3.5 h-3.5" />
+                {coachCopy.tab}
               </button>
             </div>
             <button
@@ -521,6 +618,84 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
                         {fc.masteredBtn}
                       </button>
                     </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {mode === 'coach' && (
+              <div className="space-y-4">
+                <div className="rounded-2xl bg-[#060D1C] border border-cyan-400/30 p-5 space-y-3">
+                  <div className="flex items-center gap-2 text-cyan-300 text-sm font-display font-bold">
+                    <Brain className="w-5 h-5" />
+                    <span>{coachCopy.title}</span>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">{coachCopy.desc}</p>
+                  {!isOnline ? (
+                    <p className="text-xs text-amber-300">{coachCopy.offlineHint}</p>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={coachLoading}
+                      onClick={() => void handleRunAiCoach()}
+                      className="min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-[#E5B84B] text-[#060D1C] font-bold text-xs inline-flex items-center gap-2 hover:brightness-110 disabled:opacity-60"
+                    >
+                      {coachLoading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>{coachCopy.loading}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          <span>{coachCopy.btn}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {coachError && (
+                    <p className="text-xs text-rose-300">{coachError}</p>
+                  )}
+                </div>
+
+                {coachResult && (
+                  <div className="space-y-3">
+                    <div className="rounded-2xl bg-[#060D1C] border border-white/12 p-4 space-y-2">
+                      <p className="text-sm text-slate-100 leading-relaxed">{coachResult.summary}</p>
+                    </div>
+
+                    <div className="grid gap-2.5">
+                      {coachResult.weaknessTips.map((tip, idx) => (
+                        <div
+                          key={`${tip.category}-${idx}`}
+                          className="rounded-xl bg-[#060D1C] border border-white/10 p-3.5 space-y-1.5"
+                        >
+                          <div className="text-xs font-bold text-[#F2C964]">
+                            {t.categories[tip.category]}
+                          </div>
+                          <p className="text-xs text-slate-200 leading-relaxed">{tip.advice}</p>
+                          <p className="text-[11px] text-cyan-300">
+                            <strong>{coachCopy.mnemonic}:</strong> {tip.mnemonic}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {onPlayCoachPack && coachResult.practicePack && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPlayCoachPack(coachResult.practicePack);
+                          onClose();
+                        }}
+                        className="w-full min-h-[48px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964] inline-flex items-center justify-center gap-2"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>
+                          {coachCopy.playDrill} · {coachResult.practicePack.title[lang]}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

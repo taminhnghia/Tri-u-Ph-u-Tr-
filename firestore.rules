@@ -142,6 +142,8 @@ service cloud.firestore {
           'defeatedBosses',
           'tournamentCups',
           'endlessBestStreak',
+          'summitBestScore',
+          'battleCry',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -182,6 +184,8 @@ service cloud.firestore {
           'defeatedBosses',
           'tournamentCups',
           'endlessBestStreak',
+          'summitBestScore',
+          'battleCry',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -222,6 +226,8 @@ service cloud.firestore {
         isBoundedStringList(data.defeatedBosses, 15) &&
         data.tournamentCups is int && data.tournamentCups >= 0 && data.tournamentCups <= 10000 &&
         data.endlessBestStreak is int && data.endlessBestStreak >= 0 && data.endlessBestStreak <= 10000 &&
+        data.summitBestScore is int && data.summitBestScore >= 0 && data.summitBestScore <= 5000 &&
+        data.battleCry is string && data.battleCry.size() <= 60 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -245,6 +251,8 @@ service cloud.firestore {
           'seasonLevel',
           'tournamentCups',
           'endlessBestStreak',
+          'summitBestScore',
+          'battleCry',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -266,6 +274,8 @@ service cloud.firestore {
           'seasonLevel',
           'tournamentCups',
           'endlessBestStreak',
+          'summitBestScore',
+          'battleCry',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -287,6 +297,8 @@ service cloud.firestore {
         data.seasonLevel is int && data.seasonLevel >= 1 && data.seasonLevel <= 15 &&
         data.tournamentCups is int && data.tournamentCups >= 0 && data.tournamentCups <= 10000 &&
         data.endlessBestStreak is int && data.endlessBestStreak >= 0 && data.endlessBestStreak <= 10000 &&
+        data.summitBestScore is int && data.summitBestScore >= 0 && data.summitBestScore <= 5000 &&
+        data.battleCry is string && data.battleCry.size() <= 60 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -484,6 +496,8 @@ service cloud.firestore {
             'defeatedBosses',
             'tournamentCups',
             'endlessBestStreak',
+            'summitBestScore',
+            'battleCry',
             'updatedAt'
           ])
         );
@@ -530,6 +544,8 @@ service cloud.firestore {
             'seasonLevel',
             'tournamentCups',
             'endlessBestStreak',
+            'summitBestScore',
+            'battleCry',
             'updatedAt'
           ])
         );

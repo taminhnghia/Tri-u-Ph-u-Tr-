@@ -12,11 +12,36 @@ export type QuestionCategory =
 
 export type DifficultyTier = 1 | 2 | 3; // 1: Q1-5, 2: Q6-10, 3: Q11-15
 
+export type AudioTriviaPreset =
+  | 'ode_to_joy'
+  | 'fur_elise'
+  | 'twinkle'
+  | 'canon_d'
+  | 'fifth_symphony'
+  | 'happy_birthday'
+  | 'morse_sos'
+  | 'morse_ok'
+  | 'major_triad'
+  | 'minor_triad'
+  | 'octave_jump'
+  | 'pentatonic';
+
+export type LandmarkVisualId =
+  | 'eiffel'
+  | 'pyramid'
+  | 'taj'
+  | 'torii'
+  | 'colosseum'
+  | 'onepillar';
+
 export type VisualSpec =
   | { kind: 'flag'; code: string }
   | { kind: 'geometry'; shape: 'pythagoras' | 'circle_pi' | 'hexagon' | 'cube_net' | 'golden_rect' | 'equilateral' | 'parallelogram' | 'cylinder' }
   | { kind: 'chart'; title: string; bars: { label: string; value: number; accent?: boolean }[]; unit?: string }
-  | { kind: 'orbit'; highlightIndex: number };
+  | { kind: 'orbit'; highlightIndex: number }
+  | { kind: 'element'; atomicNumber: number; symbol: string; mass: string; group: string }
+  | { kind: 'landmark'; landmark: LandmarkVisualId }
+  | { kind: 'audio'; preset: AudioTriviaPreset; label: string };
 
 export interface Question {
   id: string;
@@ -171,6 +196,8 @@ export interface UserProfileData extends PlayerInventory {
   defeatedBosses: string[];
   tournamentCups: number;
   endlessBestStreak: number;
+  summitBestScore: number;
+  battleCry: string;
 }
 
 export interface LeaderboardEntryData {
@@ -191,6 +218,8 @@ export interface LeaderboardEntryData {
   seasonLevel: number;
   tournamentCups: number;
   endlessBestStreak: number;
+  summitBestScore: number;
+  battleCry: string;
 }
 
 export interface RewardDefinition {
@@ -255,9 +284,12 @@ export type RoomStatus = 'waiting' | 'question' | 'reveal' | 'finished';
 
 export interface MultiplayerRoomState {
   code: string;
-  mode?: 'classic' | 'royale' | 'team';
+  mode?: 'classic' | 'royale' | 'team' | 'host';
   isPublic: boolean;
   isRanked?: boolean;
+  hostControlled?: boolean;
+  deckTitle?: string;
+  answerDistribution?: [number, number, number, number];
   potGold?: number;
   aliveCount?: number;
   suddenSaveNotice?: boolean;
@@ -290,7 +322,8 @@ export interface MultiplayerRoomState {
 
 export interface PublicRoomSummary {
   code: string;
-  mode?: 'classic' | 'royale' | 'team';
+  mode?: 'classic' | 'royale' | 'team' | 'host';
+  deckTitle?: string;
   hostName: string;
   playerCount: number;
   maxPlayers: number;
@@ -385,7 +418,9 @@ export type MatchHistoryMode =
   | 'royale'
   | 'tournament'
   | 'endless'
-  | 'team';
+  | 'team'
+  | 'summit'
+  | 'host';
 
 export interface MatchHistoryRecord {
   id: string;
@@ -440,4 +475,29 @@ export interface CommunityDeckSummary {
   likes: number;
   isFeatured?: boolean;
   createdAt: string;
+}
+
+export interface SummitObstaclePuzzle {
+  id: string;
+  keyword: Record<Language, string>;
+  keywordOptions: Record<Language, [string, string, string, string]>;
+  correctKeywordIndex: 0 | 1 | 2 | 3;
+  visual: VisualSpec;
+  clues: {
+    question: Record<Language, string>;
+    options: Record<Language, [string, string, string, string]>;
+    correctIndex: 0 | 1 | 2 | 3;
+    revealedWord: Record<Language, string>;
+  }[];
+  explanation: Record<Language, string>;
+}
+
+export interface StudyCoachResponse {
+  summary: string;
+  weaknessTips: {
+    category: QuestionCategory;
+    advice: string;
+    mnemonic: string;
+  }[];
+  practicePack: QuestionPackFull;
 }

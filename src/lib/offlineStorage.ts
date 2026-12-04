@@ -32,6 +32,7 @@ export interface AppSettings {
   voiceEnabled: boolean;
   voiceRate: number;
   liteMode: boolean;
+  largeText: boolean;
   lang: Language;
 }
 
@@ -73,6 +74,8 @@ export function createDefaultProfile(lang: Language = 'vi'): UserProfileData {
     defeatedBosses: [],
     tournamentCups: 0,
     endlessBestStreak: 0,
+    summitBestScore: 0,
+    battleCry: '',
   };
 }
 
@@ -112,6 +115,8 @@ export function loadLocalProfile(): UserProfileData {
         : [],
       tournamentCups: typeof parsed.tournamentCups === 'number' ? parsed.tournamentCups : 0,
       endlessBestStreak: typeof parsed.endlessBestStreak === 'number' ? parsed.endlessBestStreak : 0,
+      summitBestScore: typeof parsed.summitBestScore === 'number' ? parsed.summitBestScore : 0,
+      battleCry: typeof parsed.battleCry === 'string' ? parsed.battleCry.slice(0, 60) : '',
     };
   } catch {
     return createDefaultProfile('vi');
@@ -137,6 +142,7 @@ export function loadAppSettings(): AppSettings {
         voiceEnabled: false,
         voiceRate: 1.05,
         liteMode: false,
+        largeText: false,
         lang: 'vi',
       };
     }
@@ -148,6 +154,7 @@ export function loadAppSettings(): AppSettings {
       voiceEnabled: parsed.voiceEnabled ?? false,
       voiceRate: typeof parsed.voiceRate === 'number' ? parsed.voiceRate : 1.05,
       liteMode: parsed.liteMode ?? false,
+      largeText: parsed.largeText ?? false,
       lang: parsed.lang === 'en' || parsed.lang === 'ja' || parsed.lang === 'es' ? parsed.lang : 'vi',
     };
   } catch {
@@ -158,6 +165,7 @@ export function loadAppSettings(): AppSettings {
       voiceEnabled: false,
       voiceRate: 1.05,
       liteMode: false,
+      largeText: false,
       lang: 'vi',
     };
   }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   X,
   Plus,
@@ -10,6 +10,8 @@ import {
   Loader2,
   Sparkles,
   CheckCircle2,
+  Download,
+  Upload,
 } from 'lucide-react';
 import type {
   DifficultyTier,
@@ -123,6 +125,102 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
     initialPack?.shareCode || null
   );
   const [copied, setCopied] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleExportJson = () => {
+    setError(null);
+    const pack = buildPack();
+    if (!pack) return;
+    const slug = (title.trim() || 'quiz-deck')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || 'quiz-deck';
+    const blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result ?? '')) as Partial<QuestionPackFull> & {
+          questions?: Question[];
+        };
+        if (!Array.isArray(parsed.questions) || parsed.questions.length < 5) {
+          setError(
+            lang === 'vi'
+              ? 'File JSON cần chứa ít nhất 5 câu hỏi hợp lệ.'
+              : 'JSON file must contain at least 5 valid questions.'
+          );
+          return;
+        }
+        const importedTitle =
+          typeof parsed.title === 'string'
+            ? parsed.title
+            : parsed.title?.[lang] || parsed.title?.en || parsed.title?.vi || 'Imported Deck';
+        const importedDesc =
+          typeof parsed.description === 'string'
+            ? parsed.description
+            : parsed.description?.[lang] || parsed.description?.en || parsed.description?.vi || '';
+        setTitle(String(importedTitle).slice(0, 80));
+        setDescription(String(importedDesc).slice(0, 140));
+        if (parsed.accentTag && ALL_CATEGORIES.includes(parsed.accentTag)) {
+          setAccentTag(parsed.accentTag);
+        }
+        const importedDrafts: DraftQuestion[] = parsed.questions.slice(0, 15).map((q, idx) => {
+          const rawText =
+            typeof q.text === 'string'
+              ? q.text
+              : q.text?.[lang] || q.text?.en || q.text?.vi || '';
+          const rawOpts = Array.isArray(q.options)
+            ? q.options
+            : q.options?.[lang] || q.options?.en || q.options?.vi || ['', '', '', ''];
+          const safeOpts: [string, string, string, string] = [
+            String(rawOpts[0] ?? ''),
+            String(rawOpts[1] ?? ''),
+            String(rawOpts[2] ?? ''),
+            String(rawOpts[3] ?? ''),
+          ];
+          const rawExp =
+            typeof q.explanation === 'string'
+              ? q.explanation
+              : q.explanation?.[lang] || q.explanation?.en || q.explanation?.vi || '';
+          const rawHint =
+            typeof q.hint === 'string'
+              ? q.hint
+              : q.hint?.[lang] || q.hint?.en || q.hint?.vi || '';
+          return {
+            id: q.id || `import-q-${Date.now()}-${idx}`,
+            category: ALL_CATEGORIES.includes(q.category) ? q.category : 'culture',
+            difficulty: (q.difficulty === 1 || q.difficulty === 2 || q.difficulty === 3 ? q.difficulty : 1) as DifficultyTier,
+            text: String(rawText),
+            options: safeOpts,
+            correctIndex: (Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex <= 3 ? q.correctIndex : 0) as 0 | 1 | 2 | 3,
+            hint: String(rawHint),
+            explanation: String(rawExp),
+          };
+        });
+        setDrafts(importedDrafts);
+        setError(null);
+      } catch {
+        setError(
+          lang === 'vi'
+            ? 'Không thể đọc file JSON. Vui lòng kiểm tra định dạng.'
+            : 'Invalid JSON file format.'
+        );
+      }
+    };
+    reader.readAsText(file);
+  };
 
   const updateDraft = (index: number, patch: Partial<DraftQuestion>) => {
     setDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
@@ -289,13 +387,38 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
             </div>
             <p className="text-xs text-[#94A3B8] mt-0.5">{t.studioSubtitle}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 p-2 text-[#CBD5E1] transition cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportJson}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 transition whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5 text-cyan-300" />
+              <span>{lang === 'vi' ? 'Nhập JSON' : 'Import JSON'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-200 transition whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-[#F2C964]" />
+              <span>{lang === 'vi' ? 'Xuất JSON' : 'Export JSON'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 p-2 text-[#CBD5E1] transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable body */}

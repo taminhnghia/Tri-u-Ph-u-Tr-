@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -11,9 +11,12 @@ import {
   Mic,
   MicOff,
   Play,
+  QrCode,
+  Radio,
   RefreshCw,
   Share2,
   Shield,
+  SkipForward,
   Skull,
   Sparkles,
   Swords,
@@ -22,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { QuestionVisual } from './QuestionVisual.tsx';
+import { QrCodeSvg } from './QrCodeSvg.tsx';
 import {
   AVATAR_FRAMES,
   STUDIO_EMOTES,
@@ -37,6 +41,7 @@ import type {
   Language,
   MultiplayerRoomState,
   PublicRoomSummary,
+  QuestionPackFull,
   QuickChatId,
   RoomChatEvent,
   RoomEmoteEvent,
@@ -48,6 +53,7 @@ interface MultiplayerLobbyProps {
   profile: UserProfileData;
   isOnline: boolean;
   voiceEnabled: boolean;
+  offlinePacks?: Record<string, QuestionPackFull>;
   initialRoomCode?: string | null;
   autoStartRoyale?: boolean;
   onConsumedAutoRoyale?: () => void;
@@ -92,6 +98,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   profile,
   isOnline,
   voiceEnabled,
+  offlinePacks = {},
   initialRoomCode,
   autoStartRoyale = false,
   onConsumedAutoRoyale,
@@ -190,10 +197,65 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   }[lang];
 
   // Create room options
-  const [createMode, setCreateMode] = useState<'classic' | 'royale' | 'team'>('classic');
+  const [createMode, setCreateMode] = useState<'classic' | 'royale' | 'team' | 'host'>('classic');
   const [createRounds, setCreateRounds] = useState<5 | 10 | 15>(10);
   const [createPublic, setCreatePublic] = useState(true);
   const [createPack, setCreatePack] = useState<string>('all');
+
+  const customSelectablePacks = useMemo(
+    () =>
+      Object.values(offlinePacks).filter(
+        (p) => (p.isCustomAi || p.isStudio) && Array.isArray(p.questions) && p.questions.length >= 5
+      ),
+    [offlinePacks]
+  );
+
+  const mcCopy = {
+    vi: {
+      modeLabel: 'MC Lớp Học / Party',
+      hostRole: 'Chế độ MC Chủ Phòng (40 người)',
+      hostBanner: 'Bạn đang điều khiển sân khấu trực tiếp — người chơi quét mã QR hoặc nhập mã phòng để tham gia thi đấu!',
+      scanQr: 'Quét QR vào phòng ngay',
+      revealNow: 'Khóa & Hiện Đáp Án',
+      nextQuestion: 'Sang Câu Tiếp Theo',
+      distribution: 'Phân bố lựa chọn trực tiếp',
+      contestants: 'thí sinh',
+      customDeckGroup: 'Bộ đề AI & Studio của bạn',
+    },
+    en: {
+      modeLabel: 'Live MC / Party',
+      hostRole: 'Live MC Host Mode (Up to 40)',
+      hostBanner: 'You are hosting the live stage — guests scan the QR code or enter the room code to compete!',
+      scanQr: 'Scan QR to Join Live',
+      revealNow: 'Lock & Reveal Answer',
+      nextQuestion: 'Next Question',
+      distribution: 'Live Answer Distribution',
+      contestants: 'players',
+      customDeckGroup: 'Your AI & Studio Decks',
+    },
+    ja: {
+      modeLabel: 'MCイベント/教室',
+      hostRole: 'ライブMC進行モード（最大40名）',
+      hostBanner: 'あなたが進行MCです。参加者はQRコードまたはルームコードで即参加できます！',
+      scanQr: 'QRスキャンで参加',
+      revealNow: '回答締切＆正解発表',
+      nextQuestion: '次の問題へ',
+      distribution: 'リアルタイム回答分布',
+      contestants: '参加者',
+      customDeckGroup: 'マイAI＆スタジオ問題集',
+    },
+    es: {
+      modeLabel: 'MC Fiesta / Aula',
+      hostRole: 'Modo MC en Vivo (Hasta 40)',
+      hostBanner: 'Diriges el escenario en vivo: los jugadores escanean el QR o ingresan el código para competir.',
+      scanQr: 'Escanea QR para unirte',
+      revealNow: 'Cerrar y Revelar',
+      nextQuestion: 'Siguiente Pregunta',
+      distribution: 'Distribución de respuestas en vivo',
+      contestants: 'jugadores',
+      customDeckGroup: 'Tus Mazos IA y Studio',
+    },
+  }[lang];
 
   // Local round tracking
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
@@ -440,6 +502,8 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
 
   const handleCreateRoom = () => {
     soundEngine.playClick();
+    const chosenCustom = customSelectablePacks.find((p) => p.id === createPack);
+    const builtinMeta = QUESTION_PACKS_META.find((p) => p.id === createPack);
     sendWs({
       type: 'create_room',
       mode: createMode,
@@ -449,10 +513,21 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
       pvpRating: profile.pvpRating,
       equippedFrame: profile.equippedFrame,
       clanTag: profile.clanTag,
-      totalRounds: createMode === 'royale' ? 12 : createRounds,
+      totalRounds:
+        createMode === 'royale'
+          ? 12
+          : chosenCustom
+            ? Math.min(createRounds, chosenCustom.questions.length)
+            : createRounds,
       isPublic: createPublic,
       lang,
       packId: createPack,
+      deckTitle: chosenCustom
+        ? chosenCustom.title[lang] || chosenCustom.title.en
+        : builtinMeta
+          ? builtinMeta.title[lang]
+          : undefined,
+      customQuestions: chosenCustom ? chosenCustom.questions.slice(0, 15) : undefined,
     });
   };
 
@@ -557,12 +632,36 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     void fetchPublicRooms();
   };
 
-  const handleSubmitAnswer = (idx: number) => {
-    if (!room || room.status !== 'question' || selectedAnswer !== null) return;
-    soundEngine.playLockIn();
-    setSelectedAnswer(idx);
-    sendWs({ type: 'submit_answer', answerIndex: idx });
-  };
+  const handleSubmitAnswer = useCallback(
+    (idx: number) => {
+      if (!room || room.status !== 'question' || selectedAnswer !== null) return;
+      if (room.hostControlled && room.hostId === profile.uid) return;
+      soundEngine.playLockIn();
+      setSelectedAnswer(idx);
+      sendWs({ type: 'submit_answer', answerIndex: idx });
+    },
+    [room, selectedAnswer, profile.uid]
+  );
+
+  // Keyboard shortcuts (1-4 / A-D) for multiplayer players
+  useEffect(() => {
+    if (!room || room.status !== 'question') return;
+    const isMcHost = Boolean(room.hostControlled && room.hostId === profile.uid);
+    const me = room.players.find((p) => p.id === profile.uid);
+    if (!me || me.eliminated || isMcHost || selectedAnswer !== null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const map: Record<string, number> = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, b: 1, c: 2, d: 3 };
+      const key = e.key.toLowerCase();
+      if (key in map) {
+        e.preventDefault();
+        handleSubmitAnswer(map[key]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [room, profile.uid, selectedAnswer, handleSubmitAnswer]);
 
   const handleUseDoubleItem = () => {
     if (!room || room.status !== 'question' || profile.itemDoublePrize <= 0) return;
@@ -592,12 +691,18 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     const isHost = !isSpectator && room.hostId === profile.uid;
     const isRoyale = room.mode === 'royale';
     const isTeam = room.mode === 'team';
+    const isHostMode = room.mode === 'host' || Boolean(room.hostControlled);
+    const isMcHost = isHostMode && isHost;
     const isEliminated = Boolean(me?.eliminated);
-    const canAnswer = !isSpectator && !isEliminated;
+    const canAnswer = !isSpectator && !isEliminated && !isMcHost;
     const spectatorCount = room.spectatorCount ?? room.spectators?.length ?? 0;
-    const maxCap = isRoyale ? 10 : isTeam ? 4 : 8;
-    const activePlayers = isRoyale ? room.players.filter((p) => !p.eliminated) : room.players;
+    const maxCap = isRoyale ? 10 : isTeam ? 4 : isHostMode ? 40 : 8;
+    const contestants = isHostMode
+      ? room.players.filter((p) => p.id !== room.hostId)
+      : room.players;
+    const activePlayers = isRoyale ? contestants.filter((p) => !p.eliminated) : contestants;
     const answeredCount = activePlayers.filter((p) => p.answeredCurrent).length;
+    const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${room.code}`;
 
     return (
       <div className="mx-auto max-w-5xl px-4 py-6 space-y-6">
@@ -611,22 +716,26 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                     ? 'text-rose-300 font-semibold'
                     : isTeam
                       ? 'text-sky-300 font-semibold'
-                      : ''
+                      : isHostMode
+                        ? 'text-violet-300 font-semibold'
+                        : ''
                 }
               >
                 {isRoyale
                   ? t.royaleTitle
                   : isTeam
                     ? specCopy.teamTitle
-                    : room.isRanked
-                      ? t.rankedMatchTag
-                      : room.isPublic
-                        ? t.publicRoom
-                        : t.privateRoom}
+                    : isHostMode
+                      ? mcCopy.hostRole
+                      : room.isRanked
+                        ? t.rankedMatchTag
+                        : room.isPublic
+                          ? t.publicRoom
+                          : t.privateRoom}
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">
-                {room.players.length}/{maxCap} {t.playerCol}
+                {contestants.length}/{maxCap} {isHostMode ? mcCopy.contestants : t.playerCol}
               </span>
               {isRoyale && room.status !== 'waiting' && (
                 <>
@@ -771,17 +880,31 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               </div>
 
               <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 space-y-4">
+                {!room.isRanked && (
+                  <div className="rounded-xl bg-[#060D1C] border border-[#E5B84B]/25 p-4 flex flex-col items-center gap-2.5 text-center">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F2C964]">
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>{mcCopy.scanQr}</span>
+                    </div>
+                    <QrCodeSvg value={inviteUrl} size={136} />
+                    <div className="font-mono-num text-sm font-bold tracking-widest text-white">
+                      {room.code}
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between text-slate-400">
                     <span>{t.roundsLabel}</span>
                     <span className="font-mono-num text-white font-semibold">{room.totalRounds}</span>
                   </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>{t.navPacks}</span>
-                    <span className="text-white font-medium">
-                      {room.packId === 'all'
-                        ? t.allDownloadedPacks
-                        : QUESTION_PACKS_META.find((p) => p.id === room.packId)?.title[lang] ?? room.packId}
+                  <div className="flex justify-between gap-2 text-slate-400">
+                    <span className="shrink-0">{t.navPacks}</span>
+                    <span className="text-white font-medium text-right truncate">
+                      {room.deckTitle ||
+                        (room.packId === 'all'
+                          ? t.allDownloadedPacks
+                          : QUESTION_PACKS_META.find((p) => p.id === room.packId)?.title[lang] ?? room.packId)}
                     </span>
                   </div>
                 </div>
@@ -890,14 +1013,83 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 </div>
               )}
 
+              {isMcHost && (
+                <div className="rounded-2xl border border-violet-400/40 bg-violet-950/35 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-200">
+                      <Radio className="w-4 h-4 text-violet-300" />
+                      <span>{mcCopy.hostRole}</span>
+                    </div>
+                    <p className="text-xs text-slate-300">{mcCopy.hostBanner}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {room.status === 'question' ? (
+                      <button
+                        type="button"
+                        onClick={() => sendWs({ type: 'host_reveal_now' })}
+                        className="min-h-[42px] px-4 rounded-xl bg-amber-400 text-[#060D1C] font-bold text-xs hover:bg-amber-300 inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Check className="w-4 h-4" />
+                        {mcCopy.revealNow}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => sendWs({ type: 'host_next_question' })}
+                        className="min-h-[42px] px-4 rounded-xl bg-emerald-400 text-[#060D1C] font-bold text-xs hover:bg-emerald-300 inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <SkipForward className="w-4 h-4" />
+                        {mcCopy.nextQuestion}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-6 space-y-4">
-                <h2 className="text-lg sm:text-2xl font-display font-bold text-white leading-snug">
+                <h2 className="question-text-lg text-lg sm:text-2xl font-display font-bold text-white leading-snug">
                   {room.currentQuestion.text[lang]}
                 </h2>
                 {room.currentQuestion.visual && (
-                  <QuestionVisual visual={room.currentQuestion.visual} compact />
+                  <QuestionVisual visual={room.currentQuestion.visual} lang={lang} compact />
                 )}
               </div>
+
+              {(isMcHost || room.status === 'reveal') && room.answerDistribution && (
+                <div className="rounded-xl bg-[#0E1A30] border border-white/10 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span className="font-semibold text-slate-200">{mcCopy.distribution}</span>
+                    <span className="font-mono-num">
+                      {answeredCount}/{activePlayers.length}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {room.answerDistribution.map((count, i) => {
+                      const totalDist = Math.max(
+                        1,
+                        room.answerDistribution!.reduce((s, n) => s + n, 0)
+                      );
+                      const pct = Math.round((count / totalDist) * 100);
+                      const isCorrectBar = room.status === 'reveal' && room.revealData?.correctIndex === i;
+                      return (
+                        <div key={i} className="space-y-1 text-center">
+                          <div className="h-14 rounded-lg bg-[#060D1C] border border-white/8 flex items-end overflow-hidden p-1">
+                            <div
+                              className={`w-full rounded-sm transition-all duration-300 ${
+                                isCorrectBar ? 'bg-emerald-400' : 'bg-[#E5B84B]/80'
+                              }`}
+                              style={{ height: `${Math.max(8, pct)}%` }}
+                            />
+                          </div>
+                          <div className="font-mono-num text-xs font-bold text-slate-200">
+                            {LETTERS[i]} · {count}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {room.currentQuestion.options[lang].map((opt, idx) => {
@@ -1283,7 +1475,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
           <h2 className="font-display font-bold text-lg text-white">{t.createRoom}</h2>
 
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => setCreateMode('classic')}
@@ -1293,7 +1485,19 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                     : 'bg-[#060D1C] text-slate-300 border-white/10'
                 }`}
               >
-                {t.createRoom}
+                Classic
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateMode('host')}
+                className={`min-h-[42px] rounded-xl border text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1 ${
+                  createMode === 'host'
+                    ? 'bg-violet-400 text-[#060D1C] border-violet-300'
+                    : 'bg-[#060D1C] text-slate-300 border-white/10'
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5" />
+                {mcCopy.modeLabel}
               </button>
               <button
                 type="button"
@@ -1321,7 +1525,7 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               </button>
             </div>
 
-            {createMode === 'classic' && (
+            {(createMode === 'classic' || createMode === 'host') && (
               <div className="space-y-2">
                 <label className="text-xs text-slate-400 block">{t.roundsLabel}</label>
                 <div className="grid grid-cols-3 gap-2">
@@ -1350,6 +1554,15 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 className="w-full min-h-[44px] rounded-xl bg-[#060D1C] border border-white/15 px-3.5 text-sm text-white focus:outline-none focus:border-[#E5B84B]"
               >
                 <option value="all">{t.allDownloadedPacks}</option>
+                {customSelectablePacks.length > 0 && (
+                  <optgroup label={mcCopy.customDeckGroup}>
+                    {customSelectablePacks.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        ★ {p.title[lang] || p.title.en} ({p.questions.length})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
                 {QUESTION_PACKS_META.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.title[lang]}

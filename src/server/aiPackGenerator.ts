@@ -411,7 +411,7 @@ Requirements:
 
   return {
     id: packId,
-    weekNumber: 61,
+    weekNumber: 66,
     isCore: false,
     isNew: true,
     isCustomAi: true,
@@ -424,4 +424,183 @@ Requirements:
     questions,
   };
 }
+
+export interface StudyCoachInput {
+  weakCategories: { category: QuestionCategory; accuracy: number; total: number }[];
+  recentMistakes: { questionText: string; category: QuestionCategory; correctAnswer: string }[];
+  lang: Language;
+}
+
+interface RawCoachResponse {
+  summary: string;
+  weaknessTips: { category: string; advice: string; mnemonic: string }[];
+  packTitle: string;
+  packDescription: string;
+  accentTag: string;
+  questions: RawGeneratedQuestion[];
+}
+
+export async function generateAiStudyCoach(input: StudyCoachInput) {
+  const ai = getAiClient();
+  const targetLangName = LANG_NAMES[input.lang] ?? 'Vietnamese';
+
+  const catLines =
+    input.weakCategories.length > 0
+      ? input.weakCategories
+          .slice(0, 4)
+          .map((c) => `- ${c.category}: ${c.accuracy}% accuracy (${c.total} attempts)`)
+          .join('\n')
+      : '- science, history, geography (general knowledge tune-up)';
+
+  const mistakeLines =
+    input.recentMistakes.length > 0
+      ? input.recentMistakes
+          .slice(0, 8)
+          .map((m, i) => `${i + 1}. [${m.category}] "${m.questionText.slice(0, 140)}" -> Correct: ${m.correctAnswer.slice(0, 80)}`)
+          .join('\n')
+      : 'No recorded mistakes yet — design a balanced diagnostic drill across weak or core domains.';
+
+  const prompt = `You are an elite personal trivia coach speaking warmly and concisely in ${targetLangName}.
+Analyze this learner's weak knowledge areas and recent mistakes, then craft:
+1. "summary": 2-3 encouraging sentences pinpointing their biggest opportunity to level up fast.
+2. "weaknessTips": 2 to 3 targeted study tips with:
+   - category (one of: science, history, geography, culture, sports, technology, nature, literature)
+   - advice (1 crisp actionable study strategy)
+   - mnemonic (1 clever memory hook/formula)
+3. A targeted 10-question practice drill pack ("packTitle", "packDescription", "accentTag", "questions") reinforcing the weak categories & related concepts (NOT verbatim copies of old questions, but fresh reinforcement questions testing the same concepts!).
+   - Q1-4 difficulty = 1, Q5-7 difficulty = 2, Q8-10 difficulty = 3.
+   - Each question has EXACTLY 4 distinct options, balanced correctIndex (0-3), concise hint, and clear explanation.
+
+WEAK CATEGORIES:
+${catLines}
+
+RECENT MISTAKES:
+${mistakeLines}`;
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: prompt,
+    config: {
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          summary: { type: Type.STRING },
+          weaknessTips: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                category: { type: Type.STRING },
+                advice: { type: Type.STRING },
+                mnemonic: { type: Type.STRING },
+              },
+              required: ['category', 'advice', 'mnemonic'],
+            },
+          },
+          packTitle: { type: Type.STRING },
+          packDescription: { type: Type.STRING },
+          accentTag: { type: Type.STRING },
+          questions: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                category: { type: Type.STRING },
+                difficulty: { type: Type.INTEGER },
+                text: { type: Type.STRING },
+                options: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                correctIndex: { type: Type.INTEGER },
+                hint: { type: Type.STRING },
+                explanation: { type: Type.STRING },
+              },
+              required: ['category', 'difficulty', 'text', 'options', 'correctIndex', 'hint', 'explanation'],
+            },
+          },
+        },
+        required: ['summary', 'weaknessTips', 'packTitle', 'packDescription', 'accentTag', 'questions'],
+      },
+    },
+  });
+
+  const jsonStr = (response.text ?? '').trim();
+  if (!jsonStr) throw new Error('AI Study Coach returned an empty response.');
+
+  let parsed: RawCoachResponse;
+  try {
+    parsed = JSON.parse(jsonStr) as RawCoachResponse;
+  } catch {
+    throw new Error('Failed to parse AI Study Coach JSON.');
+  }
+
+  if (!Array.isArray(parsed.questions) || parsed.questions.length < 5) {
+    throw new Error('AI Study Coach did not return enough drill questions.');
+  }
+
+  const packId = `ai-coach-${Date.now().toString(36).slice(-6)}`;
+  const questions: Question[] = parsed.questions.slice(0, 10).map((raw, idx) => {
+    const cleanOpts = (Array.isArray(raw.options) ? raw.options : [])
+      .map((o) => String(o ?? '').trim().slice(0, 120))
+      .filter(Boolean);
+    while (cleanOpts.length < 4) cleanOpts.push(`Option ${cleanOpts.length + 1}`);
+    const fourOpts: [string, string, string, string] = [
+      cleanOpts[0],
+      cleanOpts[1],
+      cleanOpts[2],
+      cleanOpts[3],
+    ];
+    const diff: DifficultyTier = idx < 4 ? 1 : idx < 7 ? 2 : 3;
+    const correctIndex = (
+      Number.isInteger(raw.correctIndex) && raw.correctIndex >= 0 && raw.correctIndex <= 3
+        ? raw.correctIndex
+        : 0
+    ) as 0 | 1 | 2 | 3;
+
+    return {
+      id: `${packId}-q${idx + 1}`,
+      packId,
+      category: sanitizeCategory(raw.category),
+      difficulty: diff,
+      text: wrapMultiLang(String(raw.text ?? '').trim().slice(0, 260)),
+      options: wrapMultiLangOptions(fourOpts),
+      correctIndex,
+      hint: wrapMultiLang(String(raw.hint ?? '').trim().slice(0, 200)),
+      explanation: wrapMultiLang(String(raw.explanation ?? '').trim().slice(0, 320)),
+    };
+  });
+
+  const practicePack: QuestionPackFull = {
+    id: packId,
+    weekNumber: 66,
+    isCore: false,
+    isNew: true,
+    isCustomAi: true,
+    releasedAt: new Date().toISOString().slice(0, 10),
+    questionCount: questions.length,
+    sizeKb: Math.max(6, Math.round(JSON.stringify(questions).length / 1024)),
+    title: wrapMultiLang((parsed.packTitle || 'AI Smart Coach Drill').trim().slice(0, 70)),
+    description: wrapMultiLang((parsed.packDescription || 'Targeted weakness drill').trim().slice(0, 180)),
+    accentTag: sanitizeCategory(parsed.accentTag),
+    questions,
+  };
+
+  const weaknessTips = (Array.isArray(parsed.weaknessTips) ? parsed.weaknessTips : [])
+    .slice(0, 3)
+    .map((tip) => ({
+      category: sanitizeCategory(tip.category),
+      advice: String(tip.advice ?? '').trim().slice(0, 240),
+      mnemonic: String(tip.mnemonic ?? '').trim().slice(0, 200),
+    }));
+
+  return {
+    summary: String(parsed.summary ?? '').trim().slice(0, 480),
+    weaknessTips,
+    practicePack,
+  };
+}
+
 

@@ -26,6 +26,7 @@ import { QuizStudioModal } from './components/QuizStudioModal.tsx';
 import { RewardsShopView } from './components/RewardsShopView.tsx';
 import { SoloGameArena } from './components/SoloGameArena.tsx';
 import { StudyNotebookModal } from './components/StudyNotebookModal.tsx';
+import { SummitArena, type SummitMatchResult } from './components/SummitArena.tsx';
 import {
   TournamentArena,
   type TournamentMatchResult,
@@ -114,6 +115,7 @@ type AppTab =
   | 'boss'
   | 'tournament'
   | 'endless'
+  | 'summit'
   | 'multiplayer'
   | 'packs'
   | 'leaderboard'
@@ -148,6 +150,7 @@ export default function App() {
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(initialSettings.voiceEnabled);
   const [voiceRate, setVoiceRate] = useState<number>(initialSettings.voiceRate ?? 1.05);
   const [liteMode, setLiteMode] = useState<boolean>(initialSettings.liteMode);
+  const [largeText, setLargeText] = useState<boolean>(initialSettings.largeText ?? false);
   const [autoStartRoyale, setAutoStartRoyale] = useState<boolean>(false);
   const [studioModalOpen, setStudioModalOpen] = useState<boolean>(false);
   const [studioEditPack, setStudioEditPack] = useState<QuestionPackFull | null>(null);
@@ -175,7 +178,7 @@ export default function App() {
 
   const t = TRANSLATIONS[lang];
 
-  // Apply sound, music, haptics, voice narrator & lite mode settings globally
+  // Apply sound, music, haptics, voice narrator, lite mode & large-text mode globally
   useEffect(() => {
     soundEngine.setEnabled(soundEnabled);
     soundEngine.setMusicEnabled(musicEnabled);
@@ -183,8 +186,9 @@ export default function App() {
     voiceNarrator.setEnabled(voiceEnabled);
     voiceNarrator.setRate(voiceRate);
     document.documentElement.classList.toggle('lite-mode', liteMode);
-    saveAppSettings({ soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, voiceRate, liteMode, lang });
-  }, [soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, voiceRate, liteMode, lang]);
+    document.documentElement.classList.toggle('large-text-mode', largeText);
+    saveAppSettings({ soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, voiceRate, liteMode, largeText, lang });
+  }, [soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, voiceRate, liteMode, largeText, lang]);
 
   // Listen to Firebase Auth state & automatically restore/merge cloud backup
   useEffect(() => {
@@ -841,6 +845,50 @@ export default function App() {
     [persistProfile, contributeClanPoints]
   );
 
+  const handleCompleteSummit = useCallback(
+    (result: SummitMatchResult) => {
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.score >= 150 ? prev.totalWins + 1 : prev.totalWins,
+        summitBestScore: Math.max(prev.summitBestScore ?? 0, result.score),
+      }));
+
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'summit',
+          score: result.score,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalQuestions),
+          avgResponseSec: result.avgResponseSec,
+          result: result.score >= 150 ? 'win' : 'completed',
+          detail: `${result.roundScores.join(' / ')} pts${result.crackedObstacle ? ' · Obstacle ✓' : ''}`,
+        })
+      );
+      contributeClanPoints(Math.max(80, Math.round(result.score * 1.6)));
+    },
+    [persistProfile, contributeClanPoints]
+  );
+
+  const handleUpdateProfileIdentity = useCallback(
+    (displayName: string, battleCry: string) => {
+      const cleanName = displayName.trim().slice(0, 36);
+      const cleanCry = battleCry.trim().slice(0, 60);
+      if (cleanName.length < 2) return;
+      persistProfile((prev) => ({
+        ...prev,
+        displayName: cleanName,
+        battleCry: cleanCry,
+      }));
+      showToast(lang === 'vi' ? 'Đã cập nhật hồ sơ cá nhân!' : 'Profile identity updated!');
+    },
+    [persistProfile, showToast, lang]
+  );
+
   const handleStartInstantRoyale = useCallback(() => {
     soundEngine.playClick();
     setAutoStartRoyale(true);
@@ -1042,6 +1090,19 @@ export default function App() {
     [persistProfile, awardAchievementsOnProfile]
   );
 
+  const handlePlayCoachPack = useCallback(
+    (pack: QuestionPackFull) => {
+      handleSaveCustomPack(pack);
+      setShowStudyModal(false);
+      setActiveGhost(null);
+      setPlayMode('practice');
+      setPresetQuestions(pack.questions.slice(0, 15));
+      setPlayRunKey((k) => k + 1);
+      setActiveTab('play');
+    },
+    [handleSaveCustomPack]
+  );
+
   const handlePublishStudioPack = useCallback(
     async (pack: QuestionPackFull): Promise<{ shareCode: string; pack: QuestionPackFull }> => {
       const res = await fetch('/api/shared-decks', {
@@ -1218,6 +1279,7 @@ export default function App() {
               voiceEnabled={voiceEnabled}
               voiceRate={voiceRate}
               liteMode={liteMode}
+              largeText={largeText}
               offlineQuestionCount={offlineQuestionCount}
               wrongAnswersCount={wrongAnswers.length}
               matchHistoryCount={matchHistory.length}
@@ -1239,6 +1301,10 @@ export default function App() {
                 soundEngine.playClick();
                 setActiveTab('endless');
               }}
+              onStartSummit={() => {
+                soundEngine.playClick();
+                setActiveTab('summit');
+              }}
               onStartInstantRoyale={handleStartInstantRoyale}
               onDailyCheckIn={handleDailyCheckIn}
               onClaimDailyQuest={handleClaimDailyQuest}
@@ -1255,6 +1321,7 @@ export default function App() {
               onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
               onCycleVoiceRate={handleCycleVoiceRate}
               onToggleLiteMode={() => setLiteMode((prev) => !prev)}
+              onToggleLargeText={() => setLargeText((prev) => !prev)}
               onSignIn={() => void handleSignIn()}
               onSignOut={() => void handleSignOut()}
               onManualSync={() => void handleManualSync()}
@@ -1366,6 +1433,23 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'summit' && (
+            <SummitArena
+              lang={lang}
+              soundEnabled={soundEnabled}
+              voiceMcEnabled={voiceEnabled}
+              bestScore={profile.summitBestScore ?? 0}
+              onToggleSound={() => setSoundEnabled((prev) => !prev)}
+              onComplete={handleCompleteSummit}
+              onExit={() => {
+                voiceNarrator.stop();
+                soundEngine.stopTensionMusic();
+                setActiveTab('home');
+              }}
+              onOpenShareCard={() => setShowVictoryCard(true)}
+            />
+          )}
+
           {activeTab === 'multiplayer' && (
             <MultiplayerLobby
               lang={lang}
@@ -1374,6 +1458,7 @@ export default function App() {
               voiceEnabled={voiceEnabled}
               initialRoomCode={urlRoomCode}
               autoStartRoyale={autoStartRoyale}
+              offlinePacks={offlinePacks}
               onConsumedAutoRoyale={() => setAutoStartRoyale(false)}
               onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
               onConsumeItem={handleConsumeItem}
@@ -1417,6 +1502,7 @@ export default function App() {
               onJoinClan={handleJoinClan}
               onLeaveClan={handleLeaveClan}
               onClaimClanChest={handleClaimClanChest}
+              onUpdateProfileIdentity={handleUpdateProfileIdentity}
             />
           )}
 
@@ -1434,7 +1520,7 @@ export default function App() {
           )}
         </main>
 
-        {/* Study Notebook, Flashcard SRS & 8-Axis Radar Analytics Modal */}
+        {/* Study Notebook, Flashcard SRS, AI Study Coach & 8-Axis Radar Analytics Modal */}
         {showStudyModal && (
           <StudyNotebookModal
             lang={lang}
@@ -1446,6 +1532,7 @@ export default function App() {
             onPracticeMistakes={handleStartPracticeMistakes}
             onClearMistake={handleClearMistake}
             onFlashcardReviewed={handleFlashcardReviewed}
+            onPlayCoachPack={handlePlayCoachPack}
           />
         )}
 

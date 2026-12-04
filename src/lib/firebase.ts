@@ -228,6 +228,11 @@ function sanitizeThemeList(list: string[] | undefined): StudioThemeId[] {
   return Array.from(new Set<StudioThemeId>(['classic_gold', ...valid])).slice(0, 10);
 }
 
+function sanitizeBattleCry(val: string | undefined): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, 60);
+}
+
 function sanitizeProfileFields(user: User, input: UserProfileData) {
   const displayName = (input.displayName || user.displayName || 'Player').trim().slice(0, 60) || 'Player';
   const email = (user.email || input.email || '').trim().slice(0, 160);
@@ -270,6 +275,8 @@ function sanitizeProfileFields(user: User, input: UserProfileData) {
     defeatedBosses: sanitizeStringList(input.defeatedBosses ?? [], 15),
     tournamentCups: clampInt(input.tournamentCups ?? 0, 0, 10_000),
     endlessBestStreak: clampInt(input.endlessBestStreak ?? 0, 0, 10_000),
+    summitBestScore: clampInt(input.summitBestScore ?? 0, 0, 5_000),
+    battleCry: sanitizeBattleCry(input.battleCry),
   };
 }
 
@@ -293,7 +300,7 @@ export async function loadOrCreateUserProfile(
     const cloud = existingSnap.data() as Partial<UserProfileData>;
     const merged: UserProfileData = {
       uid: user.uid,
-      displayName: user.displayName || cloud.displayName || localState.displayName || 'Player',
+      displayName: cloud.displayName || user.displayName || localState.displayName || 'Player',
       email: user.email || cloud.email || '',
       photoUrl: user.photoURL || cloud.photoUrl || '',
       goldCoins: Math.max(cloud.goldCoins ?? 0, localState.goldCoins ?? 0),
@@ -362,6 +369,8 @@ export async function loadOrCreateUserProfile(
       ),
       tournamentCups: Math.max(cloud.tournamentCups ?? 0, localState.tournamentCups ?? 0),
       endlessBestStreak: Math.max(cloud.endlessBestStreak ?? 0, localState.endlessBestStreak ?? 0),
+      summitBestScore: Math.max(cloud.summitBestScore ?? 0, localState.summitBestScore ?? 0),
+      battleCry: sanitizeBattleCry(cloud.battleCry || localState.battleCry),
     };
 
     await syncUserProfileToCloud(user, merged);
@@ -398,6 +407,8 @@ export async function loadOrCreateUserProfile(
       seasonLevel: computeSeasonLevel(sanitized.seasonXp),
       tournamentCups: sanitized.tournamentCups,
       endlessBestStreak: sanitized.endlessBestStreak,
+      summitBestScore: sanitized.summitBestScore,
+      battleCry: sanitized.battleCry,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -452,6 +463,8 @@ export async function syncUserProfileToCloud(
       defeatedBosses: sanitized.defeatedBosses,
       tournamentCups: sanitized.tournamentCups,
       endlessBestStreak: sanitized.endlessBestStreak,
+      summitBestScore: sanitized.summitBestScore,
+      battleCry: sanitized.battleCry,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -484,6 +497,8 @@ export async function syncUserProfileToCloud(
     seasonLevel: computeSeasonLevel(sanitized.seasonXp),
     tournamentCups: sanitized.tournamentCups,
     endlessBestStreak: sanitized.endlessBestStreak,
+    summitBestScore: sanitized.summitBestScore,
+    battleCry: sanitized.battleCry,
     updatedAt: serverTimestamp(),
   };
 
@@ -540,6 +555,8 @@ export function subscribeLeaderboard(
           seasonLevel: clampInt(Number(data.seasonLevel ?? 1), 1, 15),
           tournamentCups: clampInt(Number(data.tournamentCups ?? 0), 0, 10_000),
           endlessBestStreak: clampInt(Number(data.endlessBestStreak ?? 0), 0, 10_000),
+          summitBestScore: clampInt(Number(data.summitBestScore ?? 0), 0, 5_000),
+          battleCry: sanitizeBattleCry(typeof data.battleCry === 'string' ? data.battleCry : ''),
         };
       });
       onData(items);

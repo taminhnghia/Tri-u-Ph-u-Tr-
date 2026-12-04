@@ -571,17 +571,23 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
     }
   };
 
-  // Keyboard shortcuts (1-4 or A-D, Enter to confirm)
+  // Keyboard shortcuts (1-4 or A-D, Enter/Space to confirm or advance)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (phase === 'ANSWERING' && !audiencePoll && !phoneModal) {
         const key = e.key.toUpperCase();
         if (key === '1' || key === 'A') handleSelectOption(0);
         if (key === '2' || key === 'B') handleSelectOption(1);
         if (key === '3' || key === 'C') handleSelectOption(2);
         if (key === '4' || key === 'D') handleSelectOption(3);
-        if (key === 'ENTER' && selectedOption !== null) handleConfirmAnswer();
-      } else if (phase === 'REVEALED' && e.key === 'Enter') {
+        if ((key === 'ENTER' || e.key === ' ') && selectedOption !== null) {
+          e.preventDefault();
+          handleConfirmAnswer();
+        }
+      } else if (phase === 'REVEALED' && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
         handleNextOrEnd();
       }
     };
@@ -801,13 +807,13 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
 
             {/* Question Stage Card */}
             <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-7">
-              <h2 className="text-lg sm:text-2xl font-display font-bold text-white leading-snug">
+              <h2 className="question-text-lg text-lg sm:text-2xl font-display font-bold text-white leading-snug">
                 {currentQuestion.text[lang]}
               </h2>
 
               {currentQuestion.visual && (
                 <div className="mt-4">
-                  <QuestionVisual visual={currentQuestion.visual} />
+                  <QuestionVisual visual={currentQuestion.visual} lang={lang} />
                 </div>
               )}
 
@@ -878,7 +884,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                       >
                         {OPTION_LETTERS[idx]}
                       </span>
-                      <span className="text-sm sm:text-base font-medium leading-snug">
+                      <span className="option-text-lg text-sm sm:text-base font-medium leading-snug">
                         {opt}
                       </span>
                     </span>

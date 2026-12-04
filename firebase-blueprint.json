@@ -135,6 +135,13 @@
         "endlessBestStreak": {
           "type": "integer"
         },
+        "summitBestScore": {
+          "type": "integer"
+        },
+        "battleCry": {
+          "type": "string",
+          "maxLength": 60
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -181,6 +188,8 @@
         "defeatedBosses",
         "tournamentCups",
         "endlessBestStreak",
+        "summitBestScore",
+        "battleCry",
         "createdAt",
         "updatedAt"
       ]
@@ -251,6 +260,13 @@
         "endlessBestStreak": {
           "type": "integer"
         },
+        "summitBestScore": {
+          "type": "integer"
+        },
+        "battleCry": {
+          "type": "string",
+          "maxLength": 60
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -278,6 +294,8 @@
         "seasonLevel",
         "tournamentCups",
         "endlessBestStreak",
+        "summitBestScore",
+        "battleCry",
         "createdAt",
         "updatedAt"
       ]

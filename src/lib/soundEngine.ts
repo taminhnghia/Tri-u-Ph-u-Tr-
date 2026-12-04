@@ -236,6 +236,138 @@ class StudioSoundEngine {
     });
     this.vibrate([30, 40, 30, 40, 90]);
   }
+
+  private pianoNote(freq: number, duration: number, delay: number, volume = 0.095): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc1.type = 'triangle';
+    osc2.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, now);
+    osc2.frequency.setValueAtTime(freq * 2, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    const overtoneGain = ctx.createGain();
+    overtoneGain.gain.setValueAtTime(0.22, now);
+    osc1.connect(gain);
+    osc2.connect(overtoneGain);
+    overtoneGain.connect(gain);
+    gain.connect(ctx.destination);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + duration + 0.03);
+    osc2.stop(now + duration + 0.03);
+  }
+
+  /**
+   * Plays an offline Web Audio trivia melody, chord, interval, or Morse signal.
+   * Returns total clip duration in milliseconds.
+   */
+  public playAudioTrivia(preset: string): number {
+    // Allow playing even if SFX toggle is off so audio questions remain playable when user clicks Play
+    const prevEnabled = this.enabled;
+    this.enabled = true;
+    const ctx = this.getContext();
+    this.enabled = prevEnabled;
+    if (!ctx) return 0;
+
+    // Helper: sequence of [freqHz, durationSec, gapAfterSec]
+    const playSeq = (seq: [number, number, number][], isMorse = false): number => {
+      let t = 0.04;
+      for (const [f, d, gap] of seq) {
+        if (f > 0) {
+          if (isMorse) {
+            const now = ctx.currentTime + t;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.exponentialRampToValueAtTime(0.11, now + 0.008);
+            g.gain.setValueAtTime(0.11, now + Math.max(0.02, d - 0.012));
+            g.gain.exponentialRampToValueAtTime(0.0001, now + d);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + d + 0.02);
+          } else {
+            this.pianoNote(f, d + 0.08, t);
+          }
+        }
+        t += d + gap;
+      }
+      return Math.round(t * 1000);
+    };
+
+    const playChord = (freqs: number[], dur = 1.1): number => {
+      freqs.forEach((f, idx) => this.pianoNote(f, dur, 0.05 + idx * 0.06, 0.075));
+      return Math.round((dur + 0.3) * 1000);
+    };
+
+    switch (preset) {
+      case 'ode_to_joy': // E E F G G F E D C C D E E D D
+        return playSeq([
+          [329.63, 0.28, 0.05], [329.63, 0.28, 0.05], [349.23, 0.28, 0.05], [392.0, 0.28, 0.05],
+          [392.0, 0.28, 0.05], [349.23, 0.28, 0.05], [329.63, 0.28, 0.05], [293.66, 0.28, 0.05],
+          [261.63, 0.28, 0.05], [261.63, 0.28, 0.05], [293.66, 0.28, 0.05], [329.63, 0.45, 0.06],
+        ]);
+      case 'fur_elise': // E5 D#5 E5 D#5 E5 B4 D5 C5 A4
+        return playSeq([
+          [659.25, 0.2, 0.04], [622.25, 0.2, 0.04], [659.25, 0.2, 0.04], [622.25, 0.2, 0.04],
+          [659.25, 0.2, 0.04], [493.88, 0.2, 0.04], [587.33, 0.2, 0.04], [523.25, 0.2, 0.04],
+          [440.0, 0.55, 0.05],
+        ]);
+      case 'twinkle': // C C G G A A G - F F E E D D C
+        return playSeq([
+          [261.63, 0.26, 0.06], [261.63, 0.26, 0.06], [392.0, 0.26, 0.06], [392.0, 0.26, 0.06],
+          [440.0, 0.26, 0.06], [440.0, 0.26, 0.06], [392.0, 0.52, 0.1],
+        ]);
+      case 'canon_d': // D A B F# G D G A
+        return playSeq([
+          [587.33, 0.36, 0.06], [440.0, 0.36, 0.06], [493.88, 0.36, 0.06], [369.99, 0.36, 0.06],
+          [392.0, 0.36, 0.06], [293.66, 0.36, 0.06], [392.0, 0.36, 0.06], [440.0, 0.52, 0.06],
+        ]);
+      case 'fifth_symphony': // G G G Eb - F F F D
+        return playSeq([
+          [392.0, 0.15, 0.04], [392.0, 0.15, 0.04], [392.0, 0.15, 0.04], [311.13, 0.65, 0.2],
+          [349.23, 0.15, 0.04], [349.23, 0.15, 0.04], [349.23, 0.15, 0.04], [293.66, 0.72, 0.05],
+        ]);
+      case 'happy_birthday': // C C D C F E
+        return playSeq([
+          [261.63, 0.2, 0.05], [261.63, 0.2, 0.05], [293.66, 0.38, 0.06],
+          [261.63, 0.38, 0.06], [349.23, 0.38, 0.06], [329.63, 0.65, 0.05],
+        ]);
+      case 'morse_sos': // ... --- ...
+        return playSeq([
+          [740, 0.1, 0.08], [740, 0.1, 0.08], [740, 0.1, 0.22],
+          [740, 0.3, 0.08], [740, 0.3, 0.08], [740, 0.3, 0.22],
+          [740, 0.1, 0.08], [740, 0.1, 0.08], [740, 0.1, 0.1],
+        ], true);
+      case 'morse_ok': // ---  -.-
+        return playSeq([
+          [740, 0.3, 0.08], [740, 0.3, 0.08], [740, 0.3, 0.28],
+          [740, 0.3, 0.08], [740, 0.1, 0.08], [740, 0.3, 0.1],
+        ], true);
+      case 'major_triad':
+        return playChord([261.63, 329.63, 392.0, 523.25], 1.25);
+      case 'minor_triad':
+        return playChord([220.0, 261.63, 329.63, 440.0], 1.25);
+      case 'octave_jump':
+        return playSeq([
+          [261.63, 0.45, 0.12], [523.25, 0.65, 0.1], [261.63, 0.35, 0.08], [523.25, 0.6, 0.05],
+        ]);
+      case 'pentatonic': // C D E G A C5
+      default:
+        return playSeq([
+          [261.63, 0.22, 0.05], [293.66, 0.22, 0.05], [329.63, 0.22, 0.05],
+          [392.0, 0.22, 0.05], [440.0, 0.22, 0.05], [523.25, 0.5, 0.05],
+        ]);
+    }
+  }
 }
 
 export const soundEngine = new StudioSoundEngine();

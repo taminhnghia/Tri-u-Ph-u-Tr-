@@ -17,6 +17,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  Mountain,
   Music,
   Play,
   RefreshCw,
@@ -27,6 +28,7 @@ import {
   Sparkles,
   Swords,
   Trophy,
+  Type,
   Users,
   Volume2,
   VolumeX,
@@ -73,6 +75,7 @@ interface HomeDashboardProps {
   voiceEnabled: boolean;
   voiceRate: number;
   liteMode: boolean;
+  largeText: boolean;
   offlineQuestionCount: number;
   wrongAnswersCount: number;
   matchHistoryCount: number;
@@ -85,6 +88,7 @@ interface HomeDashboardProps {
   onStartBoss: () => void;
   onStartTournament: () => void;
   onStartEndless: () => void;
+  onStartSummit: () => void;
   onStartInstantRoyale: () => void;
   onDailyCheckIn: () => void;
   onClaimDailyQuest: (quest: DailyQuestDefinition) => void;
@@ -101,6 +105,7 @@ interface HomeDashboardProps {
   onToggleVoice: () => void;
   onCycleVoiceRate: () => void;
   onToggleLiteMode: () => void;
+  onToggleLargeText: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
   onManualSync: () => void;
@@ -125,6 +130,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   voiceEnabled,
   voiceRate,
   liteMode,
+  largeText,
   offlineQuestionCount,
   wrongAnswersCount,
   matchHistoryCount,
@@ -137,6 +143,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onStartBoss,
   onStartTournament,
   onStartEndless,
+  onStartSummit,
   onStartInstantRoyale,
   onDailyCheckIn,
   onClaimDailyQuest,
@@ -153,6 +160,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onToggleVoice,
   onCycleVoiceRate,
   onToggleLiteMode,
+  onToggleLargeText,
   onSignIn,
   onSignOut,
   onManualSync,
@@ -302,6 +310,45 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     },
   }[lang];
 
+  const w5 = {
+    vi: {
+      summitTag: '4 Vòng Gameshow · Ngôi Sao ×2',
+      summitTitle: 'Đường Lên Đỉnh Tri Thức',
+      summitDesc: 'Khởi Động · Vượt Chướng Ngại Vật mở ảnh bí mật · Tăng Tốc 40đ · Về Đích đặt Ngôi Sao Hy Vọng ×2.',
+      summitBtn: 'Leo Đỉnh Ngay',
+      summitBest: 'Kỷ lục',
+      largeTextLabel: 'Chữ lớn',
+      largeTextTitle: 'Chế độ Chữ Lớn cho máy chiếu / lớp học',
+    },
+    en: {
+      summitTag: '4-Round TV Show · Hope Star ×2',
+      summitTitle: 'Summit Knowledge Arena',
+      summitDesc: 'Warm-Up · Secret Obstacle Puzzle · 40-pt Speed Boost · Finish Line with Hope Star ×2 multiplier.',
+      summitBtn: 'Enter Summit',
+      summitBest: 'Best',
+      largeTextLabel: 'Large Text',
+      largeTextTitle: 'Large-Text Presentation Mode for big screens',
+    },
+    ja: {
+      summitTag: '4ラウンド番組・希望の星×2',
+      summitTitle: '頂上決戦クイズアリーナ',
+      summitDesc: 'ウォームアップ・秘密の謎解き・スピード加速・希望の星×2の決勝ラウンドに挑戦。',
+      summitBtn: '頂上へ挑む',
+      summitBest: '最高',
+      largeTextLabel: '大文字',
+      largeTextTitle: 'プロジェクター・教室向け大文字モード',
+    },
+    es: {
+      summitTag: 'Show 4 Rondas · Estrella ×2',
+      summitTitle: 'Cumbre del Conocimiento',
+      summitDesc: 'Calentamiento · Enigma Oculto · Aceleración 40 pts · Recta Final con Estrella de Esperanza ×2.',
+      summitBtn: 'Subir Cumbre',
+      summitBest: 'Récord',
+      largeTextLabel: 'Texto Grande',
+      largeTextTitle: 'Modo Presentación de Texto Grande para aulas',
+    },
+  }[lang];
+
   const topicOptions: (QuestionCategory | 'all')[] = [
     'all',
     'science',
@@ -414,6 +461,19 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           >
             <Gauge className="w-4 h-4" />
             <span className="hidden xl:inline">{t.liteModeLabel}</span>
+          </button>
+
+          <button
+            onClick={onToggleLargeText}
+            className={`min-h-[42px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${
+              largeText
+                ? 'bg-[#E5B84B]/20 border-[#E5B84B]/60 text-[#F2C964]'
+                : 'bg-[#0E1A30] border-white/10 text-slate-300 hover:border-white/25'
+            }`}
+            title={w5.largeTextTitle}
+          >
+            <Type className="w-4 h-4" />
+            <span className="hidden xl:inline">{w5.largeTextLabel}</span>
           </button>
 
           {!isInstalled && (isInstallable || isIOS) && (
@@ -742,8 +802,35 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </section>
 
-      {/* Championship & Arcade Row: 8-Player Tournament Cup + Endless / Fastest Finger */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+      {/* Championship & Arcade Row: 4-Round Summit + 8-Player Cup + Endless / Fastest Finger */}
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+        <div className="rounded-2xl bg-[#11203B] border border-amber-400/50 p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-amber-300 inline-flex items-center gap-1.5">
+                <Mountain className="w-4 h-4" />
+                {w5.summitTag}
+              </span>
+              <span className="font-mono-num text-slate-300">
+                {w5.summitBest}:{' '}
+                <strong className="text-[#F2C964]">{profile.summitBestScore ?? 0}</strong>
+              </span>
+            </div>
+            <h2 className="font-display font-bold text-lg text-white">{w5.summitTitle}</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">{w5.summitDesc}</p>
+          </div>
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-xs text-[#F2C964] font-mono-num font-semibold">4 Rounds · Audio & SVG</span>
+            <button
+              onClick={onStartSummit}
+              className="min-h-[42px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Mountain className="w-3.5 h-3.5" />
+              {w5.summitBtn}
+            </button>
+          </div>
+        </div>
+
         <div className="rounded-2xl bg-[#0E1A30] border border-[#E5B84B]/35 p-5 sm:p-6 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
