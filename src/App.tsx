@@ -11,30 +11,47 @@ import {
 } from 'lucide-react';
 import { BlitzGameArena } from './components/BlitzGameArena.tsx';
 import { BossBattleArena, type BossMatchResult } from './components/BossBattleArena.tsx';
+import { BuzzerPartyArena } from './components/BuzzerPartyArena.tsx';
+import { ChronologyArena } from './components/ChronologyArena.tsx';
+import { ConnectionsArena } from './components/ConnectionsArena.tsx';
+import { CrownWheelArena } from './components/CrownWheelArena.tsx';
+import { DailyTriathlonArena } from './components/DailyTriathlonArena.tsx';
+import { DailyWheelModal, type WheelReward } from './components/DailyWheelModal.tsx';
 import {
   EndlessArena,
   type EndlessRunResult,
   type FastestFingerResult,
 } from './components/EndlessArena.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { FiveClueMysteryArena } from './components/FiveClueMysteryArena.tsx';
 import { HomeDashboard } from './components/HomeDashboard.tsx';
+import { IqRadarModal } from './components/IqRadarModal.tsx';
 import { LeaderboardView } from './components/LeaderboardView.tsx';
 import { MatchHistoryModal } from './components/MatchHistoryModal.tsx';
+import { MockExamArena } from './components/MockExamArena.tsx';
 import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
 import { PacksOfflineView } from './components/PacksOfflineView.tsx';
+import { QuickLauncherModal, type QuickLauncherAction } from './components/QuickLauncherModal.tsx';
 import { QuizStudioModal } from './components/QuizStudioModal.tsx';
 import { RewardsShopView } from './components/RewardsShopView.tsx';
+import { SettingsBackupModal } from './components/SettingsBackupModal.tsx';
 import { SoloGameArena } from './components/SoloGameArena.tsx';
 import { StudyNotebookModal } from './components/StudyNotebookModal.tsx';
 import { SummitArena, type SummitMatchResult } from './components/SummitArena.tsx';
+import { JeopardyArena } from './components/JeopardyArena.tsx';
+import { WorldTourArena } from './components/WorldTourArena.tsx';
+import { TrophyCaseModal } from './components/TrophyCaseModal.tsx';
 import {
   TournamentArena,
   type TournamentMatchResult,
 } from './components/TournamentArena.tsx';
 import { VictoryCardModal } from './components/VictoryCardModal.tsx';
+import { VisualBlitzArena } from './components/VisualBlitzArena.tsx';
+import { WagerGauntletArena } from './components/WagerGauntletArena.tsx';
 import {
   ACHIEVEMENTS,
   DAILY_CHECKIN_REWARDS,
+  daysBetweenUtc,
   getCurrentWeekKey,
   getTodayUtcDateKey,
   isYesterdayUtc,
@@ -63,14 +80,28 @@ import {
   syncUserProfileToCloud,
 } from './lib/firebase.ts';
 import {
+  addWeeklyGoalProgress,
+  claimWeeklyGoalTier,
   getOfflineQuestionPool,
   hasPendingCloudSync,
+  incrementConnectionsWins,
   loadAppSettings,
   loadCategoryStats,
+  loadChronologyBestScore,
+  loadConnectionsWins,
   loadDailyQuestState,
+  loadDailyTriathlonRecord,
+  loadLastWheelSpinDate,
   loadLocalProfile,
   loadMatchHistory,
+  loadMysteryBestScore,
   loadOfflinePacksMap,
+  loadPinnedModes,
+  loadStreakFreezeCount,
+  loadVisualBlitzBestScore,
+  loadWagerBestChips,
+  loadWeeklyGoalState,
+  loadWorldTourStarsMap,
   loadWrongAnswers,
   markPendingCloudSync,
   recordCategoryOutcome,
@@ -79,9 +110,18 @@ import {
   removeOfflinePack,
   removeWrongAnswer,
   saveAppSettings,
+  saveChronologyBestScore,
   saveDailyQuestState,
+  saveDailyTriathlonRecord,
+  saveLastWheelSpinDate,
   saveLocalProfile,
+  saveMysteryBestScore,
   saveOfflinePack,
+  savePinnedModes,
+  saveStreakFreezeCount,
+  saveVisualBlitzBestScore,
+  saveWagerBestChips,
+  saveWorldTourStageStars,
   updateDailyQuestProgress,
 } from './lib/offlineStorage.ts';
 import { soundEngine } from './lib/soundEngine.ts';
@@ -93,10 +133,13 @@ import type {
   DailyChallengePayload,
   DailyQuestDefinition,
   DailyQuestState,
+  DailyTriathlonMedal,
+  DailyTriathlonRecord,
   GhostChallengeRun,
   ItemType,
   Language,
   MatchHistoryRecord,
+  McPersona,
   PlayerTitleId,
   Question,
   QuestionCategory,
@@ -105,6 +148,7 @@ import type {
   SeasonPassTier,
   StudioThemeId,
   UserProfileData,
+  WeeklyGoalState,
   WrongAnswerRecord,
 } from './types/game.ts';
 
@@ -112,10 +156,21 @@ type AppTab =
   | 'home'
   | 'play'
   | 'blitz'
+  | 'visualblitz'
+  | 'buzzer'
   | 'boss'
   | 'tournament'
   | 'endless'
   | 'summit'
+  | 'jeopardy'
+  | 'worldtour'
+  | 'crownwheel'
+  | 'exam'
+  | 'mystery'
+  | 'wager'
+  | 'chronology'
+  | 'connections'
+  | 'triathlon'
   | 'multiplayer'
   | 'packs'
   | 'leaderboard'
@@ -146,16 +201,41 @@ export default function App() {
   const [lang, setLang] = useState<Language>(initialSettings.lang);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initialSettings.soundEnabled);
   const [musicEnabled, setMusicEnabled] = useState<boolean>(initialSettings.musicEnabled);
+  const [sfxVolume, setSfxVolume] = useState<number>(initialSettings.sfxVolume ?? 0.85);
+  const [musicVolume, setMusicVolume] = useState<number>(initialSettings.musicVolume ?? 0.7);
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(initialSettings.hapticsEnabled);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(initialSettings.voiceEnabled);
   const [voiceRate, setVoiceRate] = useState<number>(initialSettings.voiceRate ?? 1.05);
+  const [mcPersona, setMcPersona] = useState<McPersona>(initialSettings.mcPersona ?? 'formal');
   const [liteMode, setLiteMode] = useState<boolean>(initialSettings.liteMode);
   const [largeText, setLargeText] = useState<boolean>(initialSettings.largeText ?? false);
+  const [colorblindMode, setColorblindMode] = useState<boolean>(initialSettings.colorblindMode ?? false);
   const [autoStartRoyale, setAutoStartRoyale] = useState<boolean>(false);
   const [studioModalOpen, setStudioModalOpen] = useState<boolean>(false);
   const [studioEditPack, setStudioEditPack] = useState<QuestionPackFull | null>(null);
   const [showVictoryCard, setShowVictoryCard] = useState<boolean>(false);
   const [showHistoryModal, setShowHistoryModal] = useState<boolean>(false);
+  const [showWheelModal, setShowWheelModal] = useState<boolean>(false);
+  const [showIqRadarModal, setShowIqRadarModal] = useState<boolean>(false);
+  const [showQuickLauncher, setShowQuickLauncher] = useState<boolean>(false);
+  const [showSettingsBackup, setShowSettingsBackup] = useState<boolean>(false);
+  const [studyInitialMode, setStudyInitialMode] = useState<'list' | 'flashcard' | 'coach'>('list');
+  const [studyInitialSourceId, setStudyInitialSourceId] = useState<string | undefined>(undefined);
+  const [lastWheelSpinDate, setLastWheelSpinDate] = useState<string>(() => loadLastWheelSpinDate());
+  const [visualBlitzBestScore, setVisualBlitzBestScore] = useState<number>(() =>
+    loadVisualBlitzBestScore()
+  );
+  const [streakFreezes, setStreakFreezes] = useState<number>(() => loadStreakFreezeCount());
+  const [weeklyGoal, setWeeklyGoal] = useState<WeeklyGoalState>(() => loadWeeklyGoalState());
+  const [wagerBestChips, setWagerBestChips] = useState<number>(() => loadWagerBestChips());
+  const [mysteryBestScore, setMysteryBestScore] = useState<number>(() => loadMysteryBestScore());
+  const [chronologyBestScore, setChronologyBestScore] = useState<number>(() => loadChronologyBestScore());
+  const [connectionsWins, setConnectionsWins] = useState<number>(() => loadConnectionsWins());
+  const [triathlonRecord, setTriathlonRecord] = useState<DailyTriathlonRecord>(() =>
+    loadDailyTriathlonRecord()
+  );
+  const [pinnedModeIds, setPinnedModeIds] = useState<string[]>(() => loadPinnedModes());
+  const [packsInitialAiMode, setPacksInitialAiMode] = useState<'topic' | 'notes'>('topic');
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfileData>(() => loadLocalProfile());
@@ -170,7 +250,11 @@ export default function App() {
   );
   const [dailyQuests, setDailyQuests] = useState<DailyQuestState>(() => loadDailyQuestState());
   const [matchHistory, setMatchHistory] = useState<MatchHistoryRecord[]>(() => loadMatchHistory());
+  const [worldTourStarsMap, setWorldTourStarsMap] = useState<Record<string, number>>(() =>
+    loadWorldTourStarsMap()
+  );
   const [showStudyModal, setShowStudyModal] = useState(false);
+  const [showTrophyModal, setShowTrophyModal] = useState(false);
   const [achievementToast, setAchievementToast] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced'>('idle');
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -178,23 +262,71 @@ export default function App() {
 
   const t = TRANSLATIONS[lang];
 
-  // Apply sound, music, haptics, voice narrator, lite mode & large-text mode globally
+  // Apply sound, music, mixer volumes, haptics, voice narrator, lite mode, large-text & colorblind mode globally
   useEffect(() => {
     soundEngine.setEnabled(soundEnabled);
     soundEngine.setMusicEnabled(musicEnabled);
+    soundEngine.setSfxVolume(sfxVolume);
+    soundEngine.setMusicVolume(musicVolume);
     soundEngine.setHapticsEnabled(hapticsEnabled);
     voiceNarrator.setEnabled(voiceEnabled);
     voiceNarrator.setRate(voiceRate);
+    voiceNarrator.setPersona(mcPersona);
     document.documentElement.classList.toggle('lite-mode', liteMode);
     document.documentElement.classList.toggle('large-text-mode', largeText);
-    saveAppSettings({ soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, voiceRate, liteMode, largeText, lang });
-  }, [soundEnabled, musicEnabled, hapticsEnabled, voiceEnabled, voiceRate, liteMode, largeText, lang]);
+    document.documentElement.classList.toggle('colorblind-mode', colorblindMode);
+    saveAppSettings({
+      soundEnabled,
+      musicEnabled,
+      sfxVolume,
+      musicVolume,
+      hapticsEnabled,
+      voiceEnabled,
+      voiceRate,
+      mcPersona,
+      liteMode,
+      largeText,
+      colorblindMode,
+      lang,
+    });
+  }, [
+    soundEnabled,
+    musicEnabled,
+    sfxVolume,
+    musicVolume,
+    hapticsEnabled,
+    voiceEnabled,
+    voiceRate,
+    mcPersona,
+    liteMode,
+    largeText,
+    colorblindMode,
+    lang,
+  ]);
+
+  // Global Ctrl+K / Cmd+K Quick Launcher shortcut
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowQuickLauncher((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
+
+  const [cloudProfileReady, setCloudProfileReady] = useState(false);
 
   // Listen to Firebase Auth state & automatically restore/merge cloud backup
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
-      if (user && navigator.onLine) {
+      if (!user) {
+        setCloudProfileReady(false);
+        return;
+      }
+      if (navigator.onLine) {
         setSyncStatus('syncing');
         try {
           const localCurrent = loadLocalProfile();
@@ -209,9 +341,13 @@ export default function App() {
           saveLocalProfile(withClaims);
           markPendingCloudSync(false);
           setSyncStatus('synced');
+          setCloudProfileReady(true);
         } catch {
           setSyncStatus('idle');
+          setCloudProfileReady(true);
         }
+      } else {
+        setCloudProfileReady(true);
       }
     });
     return () => unsub();
@@ -219,7 +355,7 @@ export default function App() {
 
   // Automatically flush pending offline progress when back online
   useEffect(() => {
-    if (isOnline && firebaseUser && hasPendingCloudSync()) {
+    if (isOnline && firebaseUser && cloudProfileReady && hasPendingCloudSync()) {
       setSyncStatus('syncing');
       syncUserProfileToCloud(firebaseUser, profile)
         .then(() => {
@@ -230,7 +366,7 @@ export default function App() {
           setSyncStatus('idle');
         });
     }
-  }, [isOnline, firebaseUser, profile]);
+  }, [isOnline, firebaseUser, cloudProfileReady, profile]);
 
   const showToast = useCallback((message: string) => {
     setAchievementToast(message);
@@ -509,11 +645,26 @@ export default function App() {
 
   const handleDailyCheckIn = useCallback(() => {
     const todayKey = getTodayUtcDateKey();
+    const prevDate = profileRef.current.lastCheckInDate;
+    const gapDays = daysBetweenUtc(prevDate, todayKey);
+    const shouldUseFreeze = gapDays === 2 && streakFreezes > 0 && profileRef.current.loginStreak > 0;
+
+    if (shouldUseFreeze) {
+      const remaining = saveStreakFreezeCount(streakFreezes - 1);
+      setStreakFreezes(remaining);
+      showToast(
+        lang === 'vi'
+          ? `Khiên giữ chuỗi đã tự động kích hoạt! Chuỗi ngày được bảo toàn (còn ${remaining} khiên).`
+          : `Streak Freeze protected your daily streak! (${remaining} left)`
+      );
+    }
+
     persistProfile((prev) => {
       if (prev.lastCheckInDate === todayKey) return prev;
-      const nextStreak = isYesterdayUtc(prev.lastCheckInDate, todayKey)
-        ? prev.loginStreak + 1
-        : 1;
+      const nextStreak =
+        isYesterdayUtc(prev.lastCheckInDate, todayKey) || shouldUseFreeze
+          ? prev.loginStreak + 1
+          : 1;
       const rewardIdx = (nextStreak - 1) % DAILY_CHECKIN_REWARDS.length;
       const reward = DAILY_CHECKIN_REWARDS[rewardIdx];
       return {
@@ -529,7 +680,47 @@ export default function App() {
           reward.item === 'expertHint' ? Math.min(99, prev.itemExpertHint + 1) : prev.itemExpertHint,
       };
     });
-  }, [persistProfile]);
+  }, [lang, persistProfile, showToast, streakFreezes]);
+
+  const handleBuyStreakFreeze = useCallback(() => {
+    if (streakFreezes >= 5 || profileRef.current.goldCoins < 200) return;
+    soundEngine.playMilestone();
+    const nextCount = saveStreakFreezeCount(streakFreezes + 1);
+    setStreakFreezes(nextCount);
+    persistProfile((prev) => ({
+      ...prev,
+      goldCoins: Math.max(0, prev.goldCoins - 200),
+    }));
+    showToast(
+      lang === 'vi'
+        ? `Đã mua +1 Khiên Bảo Vệ Chuỗi Ngày (${nextCount}/5)!`
+        : `Purchased +1 Streak Freeze Shield (${nextCount}/5)!`
+    );
+  }, [lang, persistProfile, showToast, streakFreezes]);
+
+  const handleClaimWeeklyGoalTier = useCallback(
+    (tierTarget: 30 | 60 | 100) => {
+      if (weeklyGoal.answeredCount < tierTarget || weeklyGoal.claimedTiers.includes(tierTarget)) {
+        return;
+      }
+      const next = claimWeeklyGoalTier(tierTarget);
+      setWeeklyGoal(next);
+      const goldReward = tierTarget === 100 ? 800 : tierTarget === 60 ? 400 : 200;
+      const xpReward = tierTarget === 100 ? 150 : tierTarget === 60 ? 75 : 40;
+      soundEngine.playVictory();
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + goldReward,
+        seasonXp: (prev.seasonXp ?? 0) + xpReward,
+      }));
+      showToast(
+        lang === 'vi'
+          ? `Mục tiêu tuần ${tierTarget} câu: +${goldReward} Gold & +${xpReward} XP!`
+          : `Weekly Goal ${tierTarget}Q: +${goldReward} Gold & +${xpReward} XP!`
+      );
+    },
+    [lang, persistProfile, showToast, weeklyGoal.answeredCount, weeklyGoal.claimedTiers]
+  );
 
   const handleStartSoloRun = useCallback((packId: string | 'all' = 'all') => {
     soundEngine.playClick();
@@ -579,6 +770,7 @@ export default function App() {
   const handleQuestionResult = useCallback(
     (question: Question, isCorrect: boolean, chosenIndex: number) => {
       setCategoryStats(recordCategoryOutcome(question.category, isCorrect));
+      setWeeklyGoal(addWeeklyGoalProgress(1));
       if (isCorrect) {
         setDailyQuests(updateDailyQuestProgress('correct_answers', 1, 'add'));
       }
@@ -872,6 +1064,580 @@ export default function App() {
       contributeClanPoints(Math.max(80, Math.round(result.score * 1.6)));
     },
     [persistProfile, contributeClanPoints]
+  );
+
+  const handleToggleVoice = useCallback(() => {
+    setVoiceEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        voiceNarrator.unlockSpeaker();
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectMcPersona = useCallback(
+    (persona: McPersona) => {
+      soundEngine.playClick();
+      setMcPersona(persona);
+      voiceNarrator.setPersona(persona);
+      if (voiceEnabled) {
+        voiceNarrator.unlockSpeaker();
+        voiceNarrator.testSpeaker(lang);
+      }
+    },
+    [lang, voiceEnabled]
+  );
+
+  const handleClaimWheelReward = useCallback(
+    (reward: WheelReward, paidCost: number, usedFreeSpin: boolean) => {
+      if (usedFreeSpin) {
+        const todayKey = getTodayUtcDateKey();
+        saveLastWheelSpinDate(todayKey);
+        setLastWheelSpinDate(todayKey);
+      }
+      const addCount = reward.itemCount ?? 0;
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: Math.max(0, prev.goldCoins - paidCost) + reward.gold,
+        seasonXp: (prev.seasonXp ?? 0) + reward.xp,
+        itemTimeFreeze:
+          reward.item === 'timeFreeze' ? Math.min(99, prev.itemTimeFreeze + addCount) : prev.itemTimeFreeze,
+        itemSafetyShield:
+          reward.item === 'safetyShield' ? Math.min(99, prev.itemSafetyShield + addCount) : prev.itemSafetyShield,
+        itemDoublePrize:
+          reward.item === 'doublePrize' ? Math.min(99, prev.itemDoublePrize + addCount) : prev.itemDoublePrize,
+        itemExpertHint:
+          reward.item === 'expertHint' ? Math.min(99, prev.itemExpertHint + addCount) : prev.itemExpertHint,
+      }));
+      showToast(reward.label[lang]);
+    },
+    [lang, persistProfile, showToast]
+  );
+
+  const handleTrainWeakestCategory = useCallback(
+    (category: QuestionCategory) => {
+      soundEngine.playClick();
+      setShowIqRadarModal(false);
+      setActiveGhost(null);
+      const pool = getOfflineQuestionPool('all').filter((q) => q.category === category);
+      const source = pool.length > 0 ? pool : ALL_QUESTIONS.filter((q) => q.category === category);
+      const shuffled = [...source].sort(() => Math.random() - 0.5).slice(0, 10);
+      setSelectedCategory(category);
+      setPlayMode('practice');
+      setPresetQuestions(shuffled);
+      setPlayRunKey((k) => k + 1);
+      setActiveTab('play');
+    },
+    []
+  );
+
+  const handleFinishVisualBlitz = useCallback(
+    (result: {
+      score: number;
+      correctCount: number;
+      totalQuestions: number;
+      maxStreak: number;
+      goldEarned: number;
+      avgResponseSec: number;
+    }) => {
+      const nextBest = saveVisualBlitzBestScore(result.score);
+      setVisualBlitzBestScore(nextBest);
+      const xpEarned = Math.max(40, Math.round(result.score / 22));
+      const candidates: string[] = [];
+      if (result.score >= 1500) candidates.push('blitz_master');
+      if (result.maxStreak >= 10) candidates.push('streak_master');
+
+      persistProfile((prev) => {
+        const updated: UserProfileData = {
+          ...prev,
+          goldCoins: prev.goldCoins + result.goldEarned,
+          seasonXp: (prev.seasonXp ?? 0) + xpEarned,
+          gamesPlayed: prev.gamesPlayed + 1,
+          totalWins: result.score >= 1200 ? prev.totalWins + 1 : prev.totalWins,
+        };
+        return candidates.length > 0 ? awardAchievementsOnProfile(updated, candidates) : updated;
+      });
+
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setDailyQuests(updateDailyQuestProgress('blitz_score', result.score, 'max'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'visualblitz',
+          score: result.score,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalQuestions),
+          avgResponseSec: result.avgResponseSec,
+          result: result.score >= 1200 ? 'win' : 'completed',
+          detail: `Visual Blitz · Streak ${result.maxStreak} · +${xpEarned} XP`,
+        })
+      );
+      contributeClanPoints(Math.max(60, Math.round(result.score / 5)));
+    },
+    [persistProfile, awardAchievementsOnProfile, contributeClanPoints]
+  );
+
+  const handleFinishBuzzerParty = useCallback(
+    (result: {
+      winnerName: string;
+      winnerScore: number;
+      playerCount: number;
+      roundsPlayed: number;
+      goldEarned: number;
+    }) => {
+      const xpEarned = Math.max(60, result.roundsPlayed * 12);
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'buzzer',
+          score: Math.max(0, result.winnerScore),
+          goldEarned: result.goldEarned,
+          correctCount: result.roundsPlayed,
+          totalQuestions: Math.max(1, result.roundsPlayed),
+          avgResponseSec: 0,
+          result: 'win',
+          detail: `${result.winnerName} (${result.playerCount}P Buzzer · +${xpEarned} XP)`,
+        })
+      );
+      contributeClanPoints(120);
+    },
+    [persistProfile, contributeClanPoints]
+  );
+
+  const handleCompleteCrownWheel = useCallback(
+    (result: {
+      won: boolean;
+      crownsEarned: number;
+      correctCount: number;
+      totalAnswered: number;
+      goldEarned: number;
+      xpEarned: number;
+      modeLabel: string;
+    }) => {
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.won ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'crownwheel',
+          score: result.crownsEarned * 300 + result.correctCount * 50,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalAnswered),
+          avgResponseSec: 0,
+          result: result.won ? 'win' : 'completed',
+          detail: `${result.modeLabel} · ${result.crownsEarned}/6 Crowns · +${result.xpEarned} XP`,
+        })
+      );
+      contributeClanPoints(result.won ? 280 : Math.max(80, result.crownsEarned * 45));
+      showToast(
+        lang === 'vi'
+          ? `Vòng Quay Vương Miện: ${result.crownsEarned}/6 Vương Miện (+${result.goldEarned} Gold)`
+          : `Crown Wheel: ${result.crownsEarned}/6 Crowns (+${result.goldEarned} Gold)`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleCompleteMockExam = useCallback(
+    (result: {
+      score10: number;
+      correctCount: number;
+      totalQuestions: number;
+      elapsedSec: number;
+      goldEarned: number;
+      xpEarned: number;
+      categoryLabel: string;
+    }) => {
+      const passed = result.score10 >= 8.0;
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: passed ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'exam',
+          score: Math.round(result.score10 * 100),
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalQuestions),
+          avgResponseSec:
+            result.totalQuestions > 0 ? Number((result.elapsedSec / result.totalQuestions).toFixed(1)) : 0,
+          result: passed ? 'win' : result.score10 >= 5 ? 'completed' : 'loss',
+          detail: `${result.score10.toFixed(1)}/10 · ${result.categoryLabel} · +${result.xpEarned} XP`,
+        })
+      );
+      contributeClanPoints(Math.max(80, Math.round(result.score10 * 28)));
+      showToast(
+        lang === 'vi'
+          ? `Thi thử: ${result.score10.toFixed(1)}/10 (${result.correctCount}/${result.totalQuestions}) · +${result.goldEarned} Gold`
+          : `Mock Exam: ${result.score10.toFixed(1)}/10 (${result.correctCount}/${result.totalQuestions}) · +${result.goldEarned} Gold`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleCompleteMystery = useCallback(
+    (result: {
+      mode: '1p' | '2p';
+      score: number;
+      p2Score: number;
+      solvedCount: number;
+      totalRounds: number;
+      goldEarned: number;
+      xpEarned: number;
+      detail: string;
+    }) => {
+      const topScore = result.mode === '2p' ? Math.max(result.score, result.p2Score) : result.score;
+      const nextBest = saveMysteryBestScore(topScore);
+      setMysteryBestScore(nextBest);
+      setWeeklyGoal(addWeeklyGoalProgress(result.totalRounds));
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.solvedCount >= 4 ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'mystery',
+          score: topScore,
+          goldEarned: result.goldEarned,
+          correctCount: result.solvedCount,
+          totalQuestions: result.totalRounds,
+          avgResponseSec: 0,
+          result: result.solvedCount >= 4 ? 'win' : 'completed',
+          detail: result.detail,
+        })
+      );
+      contributeClanPoints(Math.max(80, Math.round(topScore / 10)));
+      showToast(
+        lang === 'vi'
+          ? `Lật 5 Dữ Kiện: ${topScore.toLocaleString()} pts · +${result.goldEarned} Gold`
+          : `5-Clue Mystery: ${topScore.toLocaleString()} pts · +${result.goldEarned} Gold`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleCompleteWager = useCallback(
+    (result: {
+      finalChips: number;
+      cashedOut: boolean;
+      roundsCleared: number;
+      correctCount: number;
+      totalAnswered: number;
+      goldEarned: number;
+      xpEarned: number;
+      detail: string;
+    }) => {
+      const nextBest = saveWagerBestChips(result.finalChips);
+      setWagerBestChips(nextBest);
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.finalChips >= 1000 ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'wager',
+          score: result.finalChips,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalAnswered),
+          avgResponseSec: 0,
+          result: result.finalChips >= 1000 ? 'win' : result.finalChips > 0 ? 'completed' : 'loss',
+          detail: result.detail,
+        })
+      );
+      contributeClanPoints(Math.max(60, Math.round(result.finalChips / 12)));
+      showToast(
+        lang === 'vi'
+          ? `Sàn Cược 7 Vòng: ${result.finalChips.toLocaleString()} Chips · +${result.goldEarned} Gold`
+          : `Wager Gauntlet: ${result.finalChips.toLocaleString()} Chips · +${result.goldEarned} Gold`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleCompleteChronology = useCallback(
+    (result: {
+      score: number;
+      perfectRounds: number;
+      totalRounds: number;
+      goldEarned: number;
+      xpEarned: number;
+    }) => {
+      const nextBest = saveChronologyBestScore(result.score);
+      setChronologyBestScore(nextBest);
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.perfectRounds >= 3 ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setWeeklyGoal(addWeeklyGoalProgress(result.totalRounds));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'chronology',
+          score: result.score,
+          goldEarned: result.goldEarned,
+          correctCount: result.perfectRounds,
+          totalQuestions: result.totalRounds,
+          avgResponseSec: 0,
+          result: result.perfectRounds >= 3 ? 'win' : 'completed',
+          detail: `${result.perfectRounds}/${result.totalRounds} perfect`,
+        })
+      );
+      contributeClanPoints(Math.max(40, Math.round(result.score / 12)));
+      showToast(
+        lang === 'vi'
+          ? `Thang Thứ Hạng: ${result.score.toLocaleString()}đ · +${result.goldEarned} Gold`
+          : `Chronology Ladder: ${result.score.toLocaleString()} pts · +${result.goldEarned} Gold`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleCompleteConnections = useCallback(
+    (result: {
+      won: boolean;
+      boardTitle: string;
+      mistakesUsed: number;
+      solvedGroups: number;
+      goldEarned: number;
+      xpEarned: number;
+    }) => {
+      if (result.won) {
+        setConnectionsWins(incrementConnectionsWins());
+      }
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.won ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setWeeklyGoal(addWeeklyGoalProgress(4));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'connections',
+          score: result.solvedGroups * 250,
+          goldEarned: result.goldEarned,
+          correctCount: result.solvedGroups,
+          totalQuestions: 4,
+          avgResponseSec: 0,
+          result: result.won ? 'win' : 'loss',
+          detail: `${result.boardTitle} (${result.solvedGroups}/4)`,
+        })
+      );
+      contributeClanPoints(result.won ? 90 : 30);
+      showToast(
+        lang === 'vi'
+          ? `Kết Nối 4×4: ${result.solvedGroups}/4 nhóm · +${result.goldEarned} Gold`
+          : `Connections 4×4: ${result.solvedGroups}/4 groups · +${result.goldEarned} Gold`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleCompleteTriathlon = useCallback(
+    (result: {
+      score: number;
+      medal: DailyTriathlonMedal;
+      correctCount: number;
+      totalTasks: number;
+      goldEarned: number;
+      xpEarned: number;
+    }) => {
+      const nextRec = saveDailyTriathlonRecord(result.medal, result.score);
+      setTriathlonRecord(nextRec);
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.medal === 'gold' || result.medal === 'diamond' ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setWeeklyGoal(addWeeklyGoalProgress(result.totalTasks));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'triathlon',
+          score: result.score,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: result.totalTasks,
+          avgResponseSec: 0,
+          result: result.medal === 'gold' || result.medal === 'diamond' ? 'win' : 'completed',
+          detail: `${result.medal.toUpperCase()} · ${result.score.toLocaleString()} pts`,
+        })
+      );
+      contributeClanPoints(Math.max(80, Math.round(result.score / 10)));
+      showToast(
+        lang === 'vi'
+          ? `Triathlon (${result.medal.toUpperCase()}): +${result.goldEarned} Gold · +${result.xpEarned} XP`
+          : `Daily Triathlon (${result.medal.toUpperCase()}): +${result.goldEarned} Gold · +${result.xpEarned} XP`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleTogglePinMode = useCallback((modeId: string) => {
+    setPinnedModeIds((prev) => {
+      const exists = prev.includes(modeId);
+      const next = exists ? prev.filter((id) => id !== modeId) : [modeId, ...prev].slice(0, 4);
+      soundEngine.playClick();
+      return savePinnedModes(next);
+    });
+  }, []);
+
+  const handleOpenAudioFlashcards = useCallback((packId?: string) => {
+    voiceNarrator.unlockSpeaker();
+    soundEngine.playClick();
+    setStudyInitialMode('flashcard');
+    setStudyInitialSourceId(packId ?? 'core-classic');
+    setShowStudyModal(true);
+  }, []);
+
+  const handleBackupRestored = useCallback(() => {
+    const nextSettings = loadAppSettings();
+    setSoundEnabled(nextSettings.soundEnabled);
+    setMusicEnabled(nextSettings.musicEnabled);
+    setSfxVolume(nextSettings.sfxVolume);
+    setMusicVolume(nextSettings.musicVolume);
+    setHapticsEnabled(nextSettings.hapticsEnabled);
+    setVoiceEnabled(nextSettings.voiceEnabled);
+    setVoiceRate(nextSettings.voiceRate);
+    setMcPersona(nextSettings.mcPersona);
+    setLiteMode(nextSettings.liteMode);
+    setLargeText(nextSettings.largeText);
+    setColorblindMode(nextSettings.colorblindMode);
+    setLang(nextSettings.lang);
+    const restoredProfile = loadLocalProfile();
+    profileRef.current = restoredProfile;
+    setProfile(restoredProfile);
+    setOfflinePacks(loadOfflinePacksMap());
+    setWrongAnswers(loadWrongAnswers());
+    setCategoryStats(loadCategoryStats());
+    setDailyQuests(loadDailyQuestState());
+    setMatchHistory(loadMatchHistory());
+    setWorldTourStarsMap(loadWorldTourStarsMap());
+    setPinnedModeIds(loadPinnedModes());
+    setChronologyBestScore(loadChronologyBestScore());
+    setConnectionsWins(loadConnectionsWins());
+    setTriathlonRecord(loadDailyTriathlonRecord());
+    setWagerBestChips(loadWagerBestChips());
+    setMysteryBestScore(loadMysteryBestScore());
+    setVisualBlitzBestScore(loadVisualBlitzBestScore());
+    setStreakFreezes(loadStreakFreezeCount());
+    setWeeklyGoal(loadWeeklyGoalState());
+    showToast(lang === 'vi' ? 'Đã khôi phục toàn bộ dữ liệu Offline!' : 'Offline backup restored!');
+  }, [lang, showToast]);
+
+  const handleCompleteJeopardy = useCallback(
+    (result: {
+      score: number;
+      won: boolean;
+      goldEarned: number;
+      xpEarned: number;
+      correctCount: number;
+      totalAnswered: number;
+      modeLabel: string;
+    }) => {
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.won ? prev.totalWins + 1 : prev.totalWins,
+        jeopardyBestScore: Math.max(prev.jeopardyBestScore ?? 0, result.score),
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'jeopardy',
+          score: result.score,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalAnswered),
+          avgResponseSec: 0,
+          result: result.won ? 'win' : 'completed',
+          detail: `${result.modeLabel} · +${result.xpEarned} XP`,
+        })
+      );
+      contributeClanPoints(result.won ? 280 : 120);
+    },
+    [persistProfile, contributeClanPoints]
+  );
+
+  const handleCompleteWorldTour = useCallback(
+    (result: {
+      stageId: string;
+      stageNumber: number;
+      cityName: string;
+      starsEarned: number;
+      totalStarsAfter: number;
+      correctCount: number;
+      totalQuestions: number;
+      goldEarned: number;
+      xpEarned: number;
+    }) => {
+      const updatedMap = saveWorldTourStageStars(result.stageId, result.starsEarned);
+      setWorldTourStarsMap(updatedMap);
+      const totalStars = Object.values(updatedMap).reduce((sum, n) => sum + n, 0);
+
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.starsEarned >= 1 ? prev.totalWins + 1 : prev.totalWins,
+        worldTourStars: Math.max(prev.worldTourStars ?? 0, totalStars),
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'worldtour',
+          score: result.correctCount * 200,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: result.totalQuestions,
+          avgResponseSec: 0,
+          result: result.starsEarned >= 1 ? 'win' : 'loss',
+          detail: `#${result.stageNumber} ${result.cityName} · ${result.starsEarned}★`,
+        })
+      );
+      contributeClanPoints(result.starsEarned * 90);
+      if (result.starsEarned >= 1) {
+        showToast(`${result.cityName}: ${result.starsEarned}★ (+${result.goldEarned} Gold)`);
+      }
+    },
+    [persistProfile, contributeClanPoints, showToast]
   );
 
   const handleUpdateProfileIdentity = useCallback(
@@ -1278,17 +2044,40 @@ export default function App() {
               hapticsEnabled={hapticsEnabled}
               voiceEnabled={voiceEnabled}
               voiceRate={voiceRate}
+              mcPersona={mcPersona}
               liteMode={liteMode}
               largeText={largeText}
               offlineQuestionCount={offlineQuestionCount}
               wrongAnswersCount={wrongAnswers.length}
               matchHistoryCount={matchHistory.length}
+              hasFreeWheelSpin={lastWheelSpinDate !== getTodayUtcDateKey()}
+              visualBlitzBestScore={visualBlitzBestScore}
+              streakFreezes={streakFreezes}
+              weeklyGoal={weeklyGoal}
+              wagerBestChips={wagerBestChips}
+              mysteryBestScore={mysteryBestScore}
+              chronologyBestScore={chronologyBestScore}
+              connectionsWins={connectionsWins}
+              triathlonRecord={triathlonRecord}
+              pinnedModeIds={pinnedModeIds}
               dailyQuests={dailyQuests}
               syncStatus={syncStatus}
               onSelectCategory={setSelectedCategory}
               onStartSolo={() => handleStartSoloRun('all')}
               onStartDaily={() => void handleStartDailyChallenge()}
               onStartBlitz={handleStartBlitz}
+              onStartVisualBlitz={() => {
+                voiceNarrator.unlockSpeaker();
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('visualblitz');
+              }}
+              onStartBuzzerParty={() => {
+                voiceNarrator.unlockSpeaker();
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('buzzer');
+              }}
               onStartBoss={() => {
                 soundEngine.playClick();
                 setActiveTab('boss');
@@ -1305,21 +2094,90 @@ export default function App() {
                 soundEngine.playClick();
                 setActiveTab('summit');
               }}
+              onStartJeopardy={() => {
+                voiceNarrator.unlockSpeaker();
+                soundEngine.playClick();
+                setActiveTab('jeopardy');
+              }}
+              onStartWorldTour={() => {
+                voiceNarrator.unlockSpeaker();
+                soundEngine.playClick();
+                setActiveTab('worldtour');
+              }}
+              onStartCrownWheel={() => {
+                voiceNarrator.unlockSpeaker();
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('crownwheel');
+              }}
+              onStartMockExam={() => {
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('exam');
+              }}
+              onStartMystery={() => {
+                voiceNarrator.unlockSpeaker();
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('mystery');
+              }}
+              onStartWager={() => {
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('wager');
+              }}
+              onStartChronology={() => {
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('chronology');
+              }}
+              onStartConnections={() => {
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('connections');
+              }}
+              onStartTriathlon={() => {
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('triathlon');
+              }}
+              onOpenAudioFlashcards={() => handleOpenAudioFlashcards()}
+              onOpenQuickLauncher={() => setShowQuickLauncher(true)}
+              onOpenSettingsBackup={() => setShowSettingsBackup(true)}
+              onTogglePinMode={handleTogglePinMode}
+              onOpenNotesToQuiz={() => {
+                soundEngine.playClick();
+                setPacksInitialAiMode('notes');
+                setActiveTab('packs');
+              }}
               onStartInstantRoyale={handleStartInstantRoyale}
               onDailyCheckIn={handleDailyCheckIn}
+              onBuyStreakFreeze={handleBuyStreakFreeze}
+              onClaimWeeklyGoalTier={handleClaimWeeklyGoalTier}
               onClaimDailyQuest={handleClaimDailyQuest}
               onOpenMultiplayer={() => setActiveTab('multiplayer')}
-              onOpenPacks={() => setActiveTab('packs')}
+              onOpenPacks={() => {
+                setPacksInitialAiMode('topic');
+                setActiveTab('packs');
+              }}
               onOpenRewards={() => setActiveTab('rewards')}
-              onOpenStudyNotebook={() => setShowStudyModal(true)}
+              onOpenStudyNotebook={() => {
+                setStudyInitialMode('list');
+                setStudyInitialSourceId(undefined);
+                setShowStudyModal(true);
+              }}
               onOpenMatchHistory={() => setShowHistoryModal(true)}
               onOpenVictoryCard={() => setShowVictoryCard(true)}
+              onOpenTrophyCase={() => setShowTrophyModal(true)}
+              onOpenWheel={() => setShowWheelModal(true)}
+              onOpenIqRadar={() => setShowIqRadarModal(true)}
               onChangeLang={handleChangeLang}
               onToggleSound={() => setSoundEnabled((prev) => !prev)}
               onToggleMusic={() => setMusicEnabled((prev) => !prev)}
               onToggleHaptics={() => setHapticsEnabled((prev) => !prev)}
-              onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onToggleVoice={handleToggleVoice}
               onCycleVoiceRate={handleCycleVoiceRate}
+              onSelectMcPersona={handleSelectMcPersona}
               onToggleLiteMode={() => setLiteMode((prev) => !prev)}
               onToggleLargeText={() => setLargeText((prev) => !prev)}
               onSignIn={() => void handleSignIn()}
@@ -1450,6 +2308,176 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'jeopardy' && (
+            <JeopardyArena
+              lang={lang}
+              playerName={profile.displayName}
+              liteMode={liteMode}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+              onComplete={handleCompleteJeopardy}
+            />
+          )}
+
+          {activeTab === 'visualblitz' && (
+            <VisualBlitzArena
+              key={`visualblitz-${playRunKey}`}
+              lang={lang}
+              questionPool={getOfflineQuestionPool('all')}
+              bestScore={visualBlitzBestScore}
+              playerName={profile.displayName}
+              playerClanTag={profile.clanTag}
+              voiceEnabled={voiceEnabled}
+              onToggleVoice={handleToggleVoice}
+              onQuestionResult={handleQuestionResult}
+              onFinishRun={handleFinishVisualBlitz}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'buzzer' && (
+            <BuzzerPartyArena
+              key={`buzzer-${playRunKey}`}
+              lang={lang}
+              questionPool={getOfflineQuestionPool('all')}
+              voiceEnabled={voiceEnabled}
+              onToggleVoice={handleToggleVoice}
+              onFinishParty={handleFinishBuzzerParty}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'worldtour' && (
+            <WorldTourArena
+              lang={lang}
+              playerName={profile.displayName}
+              stageStarsMap={worldTourStarsMap}
+              liteMode={liteMode}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+              onStageComplete={handleCompleteWorldTour}
+            />
+          )}
+
+          {activeTab === 'crownwheel' && (
+            <CrownWheelArena
+              key={`crownwheel-${playRunKey}`}
+              lang={lang}
+              questionPool={getOfflineQuestionPool('all')}
+              playerName={profile.displayName}
+              liteMode={liteMode}
+              onQuestionResult={handleQuestionResult}
+              onComplete={handleCompleteCrownWheel}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'exam' && (
+            <MockExamArena
+              key={`exam-${playRunKey}`}
+              lang={lang}
+              questionPool={getOfflineQuestionPool('all')}
+              playerName={profile.displayName}
+              liteMode={liteMode}
+              onQuestionResult={handleQuestionResult}
+              onComplete={handleCompleteMockExam}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'mystery' && (
+            <FiveClueMysteryArena
+              key={`mystery-${playRunKey}`}
+              lang={lang}
+              playerName={profile.displayName}
+              bestScore={mysteryBestScore}
+              liteMode={liteMode}
+              onComplete={handleCompleteMystery}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'wager' && (
+            <WagerGauntletArena
+              key={`wager-${playRunKey}`}
+              lang={lang}
+              questionPool={getOfflineQuestionPool('all')}
+              playerName={profile.displayName}
+              bestChips={wagerBestChips}
+              liteMode={liteMode}
+              onQuestionResult={(cat, correct) => {
+                setCategoryStats(recordCategoryOutcome(cat, correct));
+                setWeeklyGoal(addWeeklyGoalProgress(1));
+                if (correct) {
+                  setDailyQuests(updateDailyQuestProgress('correct_answers', 1, 'add'));
+                }
+              }}
+              onComplete={handleCompleteWager}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'chronology' && (
+            <ChronologyArena
+              key={`chrono-${playRunKey}`}
+              lang={lang}
+              bestScore={chronologyBestScore}
+              onComplete={handleCompleteChronology}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'connections' && (
+            <ConnectionsArena
+              key={`conn-${playRunKey}`}
+              lang={lang}
+              winsCount={connectionsWins}
+              onComplete={handleCompleteConnections}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'triathlon' && (
+            <DailyTriathlonArena
+              key={`tri-${playRunKey}`}
+              lang={lang}
+              todayRecord={triathlonRecord}
+              onComplete={handleCompleteTriathlon}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
           {activeTab === 'multiplayer' && (
             <MultiplayerLobby
               lang={lang}
@@ -1473,6 +2501,7 @@ export default function App() {
               isOnline={isOnline}
               offlinePacks={offlinePacks}
               wrongAnswersCount={wrongAnswers.length}
+              initialAiMode={packsInitialAiMode}
               onDownloadPack={handleDownloadPack}
               onDownloadAllPacks={handleDownloadAllPacks}
               onSaveCustomPack={handleSaveCustomPack}
@@ -1481,7 +2510,17 @@ export default function App() {
                 setSelectedCategory('all');
                 handleStartSoloRun(packId);
               }}
-              onOpenStudyNotebook={() => setShowStudyModal(true)}
+              onAudioStudyPack={(packId) => handleOpenAudioFlashcards(packId)}
+              onLaunchExam={() => {
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('exam');
+              }}
+              onOpenStudyNotebook={() => {
+                setStudyInitialMode('list');
+                setStudyInitialSourceId(undefined);
+                setShowStudyModal(true);
+              }}
               onOpenStudio={(pack) => {
                 setStudioEditPack(pack ?? null);
                 setStudioModalOpen(true);
@@ -1520,7 +2559,7 @@ export default function App() {
           )}
         </main>
 
-        {/* Study Notebook, Flashcard SRS, AI Study Coach & 8-Axis Radar Analytics Modal */}
+        {/* Study Notebook, Flashcard SRS, Hands-Free Audio Study, AI Study Coach & 8-Axis Radar Analytics Modal */}
         {showStudyModal && (
           <StudyNotebookModal
             lang={lang}
@@ -1528,11 +2567,226 @@ export default function App() {
             wrongAnswers={wrongAnswers}
             offlinePacks={offlinePacks}
             categoryStats={categoryStats}
+            initialMode={studyInitialMode}
+            initialSourceId={studyInitialSourceId}
             onClose={() => setShowStudyModal(false)}
             onPracticeMistakes={handleStartPracticeMistakes}
             onClearMistake={handleClearMistake}
             onFlashcardReviewed={handleFlashcardReviewed}
             onPlayCoachPack={handlePlayCoachPack}
+          />
+        )}
+
+        {/* Ctrl+K Quick Launcher Modal */}
+        {showQuickLauncher && (
+          <QuickLauncherModal
+            lang={lang}
+            pinnedModeIds={pinnedModeIds}
+            offlinePacks={offlinePacks}
+            onTogglePin={handleTogglePinMode}
+            onPlayPack={(packId) => {
+              setSelectedCategory('all');
+              handleStartSoloRun(packId);
+            }}
+            onAudioStudyPack={(packId) => handleOpenAudioFlashcards(packId)}
+            onClose={() => setShowQuickLauncher(false)}
+            actions={
+              [
+                {
+                  id: 'solo',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Ghế Nóng 15 Câu (Solo)' : '15-Level Hot Seat (Solo)',
+                  subtitle: lang === 'vi' ? '4 quyền trợ giúp + Mic Rảnh Tay' : '4 lifelines + Hands-free Mic',
+                  keywords: 'solo classic millionaire 15 ghe nong',
+                  onRun: () => handleStartSoloRun('all'),
+                },
+                {
+                  id: 'triathlon',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Ba Môn Phối Hợp Hàng Ngày (Triathlon)' : 'Daily Medley Triathlon',
+                  subtitle: lang === 'vi' ? 'Tốc Độ → Thứ Tự → Cược Chung Kết' : 'Speed → Order → Final Wager',
+                  keywords: 'triathlon daily ba mon phoi hop',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('triathlon');
+                  },
+                },
+                {
+                  id: 'chronology',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Thang Thời Gian & Thứ Hạng' : 'Chronology & Ranking Ladder',
+                  subtitle: lang === 'vi' ? 'Xếp thứ tự 4 mốc sự kiện / kỷ lục' : 'Order 4 timeline or ranking items',
+                  keywords: 'chronology timeline ranking sap xep thang thoi gian',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('chronology');
+                  },
+                },
+                {
+                  id: 'connections',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Mạng Lưới Kết Nối 4×4' : 'Connections 4×4 Grid',
+                  subtitle: lang === 'vi' ? 'Tìm 4 nhóm kiến thức ẩn trong 16 ô' : 'Find 4 hidden groups in 16 tiles',
+                  keywords: 'connections 4x4 grid mang luoi ket noi',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('connections');
+                  },
+                },
+                {
+                  id: 'blitz-60',
+                  group: 'mode',
+                  pinnable: true,
+                  title: t.blitzTitle,
+                  subtitle: '60s · Combo ×4',
+                  keywords: 'blitz 60s speed nhanh',
+                  onRun: handleStartBlitz,
+                },
+                {
+                  id: 'visual-blitz',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Nhìn Hình & Nghe Nhạc (Visual Blitz)' : 'Visual & Audio Blitz',
+                  subtitle: '75s · Maps, Flags & Melodies',
+                  keywords: 'visual blitz music flag map',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('visualblitz');
+                  },
+                },
+                {
+                  id: 'wager-gauntlet',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Sàn Cược Trí Tuệ 7 Vòng' : '7-Round All-In Wager Gauntlet',
+                  subtitle: '1,000 Chips · All-In',
+                  keywords: 'wager bet chips san cuoc',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('wager');
+                  },
+                },
+                {
+                  id: 'five-clue-mystery',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Lật 5 Dữ Kiện (5-Clue Mystery)' : '5-Clue Mystery Arena',
+                  subtitle: '1P Solo & 2P Pass & Play',
+                  keywords: 'mystery 5 clues detective lat 5 du kien',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('mystery');
+                  },
+                },
+                {
+                  id: 'crown-wheel',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Vòng Quay 6 Vương Miện' : '6-Crown Trivia Wheel',
+                  subtitle: '1P & 2P Pass & Play',
+                  keywords: 'crown wheel vong quay vuong mien',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('crownwheel');
+                  },
+                },
+                {
+                  id: 'mock-exam',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Phòng Thi Thử & Chấm Điểm 10' : 'Mock Exam Hall',
+                  subtitle: '10–50 Q · CSV Report',
+                  keywords: 'exam mock test phong thi thu',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('exam');
+                  },
+                },
+                {
+                  id: 'world-tour',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Hành Trình Vòng Quanh Thế Giới' : 'World Tour Campaign',
+                  subtitle: '10 Cities · 30 Stars',
+                  keywords: 'world tour campaign vong quanh the gioi',
+                  onRun: () => setActiveTab('worldtour'),
+                },
+                {
+                  id: 'jeopardy-board',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Bảng Tri Thức 5×5 (Jeopardy)' : '5×5 Jeopardy Board',
+                  subtitle: 'Daily Double · 25 Tiles',
+                  keywords: 'jeopardy 5x5 bang tri thuc',
+                  onRun: () => setActiveTab('jeopardy'),
+                },
+                {
+                  id: 'audio_flashcards',
+                  group: 'tool',
+                  title: lang === 'vi' ? 'Nghe Ôn Flashcard Rảnh Tay' : 'Hands-Free Audio Flashcards',
+                  subtitle: lang === 'vi' ? 'Tự đọc câu hỏi → đếm ngược → lật đáp án' : 'Auto-read podcast study mode',
+                  keywords: 'audio flashcard podcast nghe on ranh tay',
+                  onRun: () => handleOpenAudioFlashcards(),
+                },
+                {
+                  id: 'settings_backup',
+                  group: 'tool',
+                  title: lang === 'vi' ? 'Âm lượng, Trợ năng & Sao lưu JSON' : 'Audio Mixer, Accessibility & Backup',
+                  subtitle: lang === 'vi' ? 'SFX / Nhạc nền, Mù màu, Export/Import .json' : 'Volume sliders, Colorblind mode, JSON backup',
+                  keywords: 'settings backup json export import volume mixer colorblind',
+                  onRun: () => setShowSettingsBackup(true),
+                },
+                {
+                  id: 'study',
+                  group: 'tool',
+                  title: t.studyTitle,
+                  subtitle: lang === 'vi' ? 'Sổ tay lỗi sai, SRS & AI Gia Sư' : 'Mistakes, SRS & AI Coach',
+                  keywords: 'study notebook mistakes srs coach so tay',
+                  onRun: () => {
+                    setStudyInitialMode('list');
+                    setStudyInitialSourceId(undefined);
+                    setShowStudyModal(true);
+                  },
+                },
+                {
+                  id: 'iq_radar',
+                  group: 'tool',
+                  title: lang === 'vi' ? 'Biểu Đồ IQ 8 Lĩnh Vực' : '8-Axis IQ Radar',
+                  subtitle: lang === 'vi' ? 'Phân tích thế mạnh kiến thức' : 'Knowledge mastery radar',
+                  keywords: 'iq radar stats phan tich',
+                  onRun: () => setShowIqRadarModal(true),
+                },
+              ] as QuickLauncherAction[]
+            }
+          />
+        )}
+
+        {/* Audio Mixer, Accessibility & Offline JSON Backup Modal */}
+        {showSettingsBackup && (
+          <SettingsBackupModal
+            lang={lang}
+            soundEnabled={soundEnabled}
+            musicEnabled={musicEnabled}
+            sfxVolume={sfxVolume}
+            musicVolume={musicVolume}
+            hapticsEnabled={hapticsEnabled}
+            liteMode={liteMode}
+            largeText={largeText}
+            colorblindMode={colorblindMode}
+            onToggleSound={() => setSoundEnabled((prev) => !prev)}
+            onToggleMusic={() => setMusicEnabled((prev) => !prev)}
+            onChangeSfxVolume={setSfxVolume}
+            onChangeMusicVolume={setMusicVolume}
+            onToggleHaptics={() => setHapticsEnabled((prev) => !prev)}
+            onToggleLiteMode={() => setLiteMode((prev) => !prev)}
+            onToggleLargeText={() => setLargeText((prev) => !prev)}
+            onToggleColorblindMode={() => setColorblindMode((prev) => !prev)}
+            onBackupRestored={handleBackupRestored}
+            onClose={() => setShowSettingsBackup(false)}
           />
         )}
 
@@ -1557,6 +2811,37 @@ export default function App() {
             profile={profile}
             categoryStats={categoryStats}
             onClose={() => setShowVictoryCard(false)}
+          />
+        )}
+
+        {/* Career Trophy Case Modal */}
+        {showTrophyModal && (
+          <TrophyCaseModal
+            lang={lang}
+            profile={profile}
+            onClose={() => setShowTrophyModal(false)}
+          />
+        )}
+
+        {/* Daily Studio Prize Wheel Modal */}
+        {showWheelModal && (
+          <DailyWheelModal
+            lang={lang}
+            goldCoins={profile.goldCoins}
+            lastSpinDate={lastWheelSpinDate}
+            onClaimReward={handleClaimWheelReward}
+            onClose={() => setShowWheelModal(false)}
+          />
+        )}
+
+        {/* 8-Axis Arena IQ Radar Analytics Modal */}
+        {showIqRadarModal && (
+          <IqRadarModal
+            lang={lang}
+            categoryStats={categoryStats}
+            matchHistory={matchHistory}
+            onTrainCategory={handleTrainWeakestCategory}
+            onClose={() => setShowIqRadarModal(false)}
           />
         )}
 

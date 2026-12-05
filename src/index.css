@@ -89,3 +89,45 @@
   }
 }
 
+/* High-Contrast & Colorblind-Safe Mode: geometric cues + stronger borders */
+.colorblind-mode {
+  --cb-accent-ring: #38BDF8;
+}
+
+.colorblind-mode button:focus-visible,
+.colorblind-mode input:focus-visible,
+.colorblind-mode select:focus-visible {
+  outline: 2px solid #38BDF8 !important;
+  outline-offset: 2px !important;
+}
+
+.colorblind-mode .cb-shape-badge {
+  display: inline-flex !important;
+}
+
+.cb-shape-badge {
+  display: none;
+}
+
+.colorblind-mode .border-white\/10 {
+  border-color: rgba(255, 255, 255, 0.24) !important;
+}
+
+.colorblind-mode .bg-emerald-500\/20,
+.colorblind-mode .bg-emerald-500\/15 {
+  box-shadow: inset 0 0 0 2px #34D399;
+}
+
+.colorblind-mode .bg-rose-500\/20,
+.colorblind-mode .bg-rose-500\/15 {
+  box-shadow: inset 0 0 0 2px #FB7185;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(251, 113, 133, 0.09),
+    rgba(251, 113, 133, 0.09) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+
+

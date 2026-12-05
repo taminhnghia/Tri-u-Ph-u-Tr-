@@ -60,11 +60,11 @@
         },
         "unlockedRewards": {
           "type": "array",
-          "description": "Bounded list of unlocked reward IDs (max 30)"
+          "description": "Bounded list of unlocked reward IDs (max 40)"
         },
         "downloadedPackIds": {
           "type": "array",
-          "description": "Bounded list of synced offline pack IDs (max 30)"
+          "description": "Bounded list of synced offline pack IDs (max 60)"
         },
         "pvpRating": {
           "type": "integer"
@@ -82,7 +82,7 @@
         },
         "achievements": {
           "type": "array",
-          "description": "Bounded list of unlocked achievement IDs (max 30)"
+          "description": "Bounded list of unlocked achievement IDs (max 40)"
         },
         "equippedFrame": {
           "type": "string",
@@ -138,6 +138,12 @@
         "summitBestScore": {
           "type": "integer"
         },
+        "jeopardyBestScore": {
+          "type": "integer"
+        },
+        "worldTourStars": {
+          "type": "integer"
+        },
         "battleCry": {
           "type": "string",
           "maxLength": 60
@@ -169,27 +175,6 @@
         "itemExpertHint",
         "unlockedRewards",
         "downloadedPackIds",
-        "pvpRating",
-        "loginStreak",
-        "lastCheckInDate",
-        "lastDailyDate",
-        "achievements",
-        "equippedFrame",
-        "blitzBestScore",
-        "royaleWins",
-        "clanId",
-        "clanTag",
-        "lastClanChestWeek",
-        "seasonXp",
-        "claimedSeasonTiers",
-        "unlockedThemes",
-        "equippedTheme",
-        "equippedTitle",
-        "defeatedBosses",
-        "tournamentCups",
-        "endlessBestStreak",
-        "summitBestScore",
-        "battleCry",
         "createdAt",
         "updatedAt"
       ]
@@ -263,6 +248,12 @@
         "summitBestScore": {
           "type": "integer"
         },
+        "jeopardyBestScore": {
+          "type": "integer"
+        },
+        "worldTourStars": {
+          "type": "integer"
+        },
         "battleCry": {
           "type": "string",
           "maxLength": 60
@@ -285,17 +276,6 @@
         "highestLevel",
         "rankTier",
         "preferredLang",
-        "pvpRating",
-        "equippedFrame",
-        "clanTag",
-        "blitzBestScore",
-        "royaleWins",
-        "equippedTitle",
-        "seasonLevel",
-        "tournamentCups",
-        "endlessBestStreak",
-        "summitBestScore",
-        "battleCry",
         "createdAt",
         "updatedAt"
       ]

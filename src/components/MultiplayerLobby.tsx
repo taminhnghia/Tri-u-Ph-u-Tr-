@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Crown,
+  Download,
   Eye,
   Globe,
   Lock,
@@ -10,6 +11,8 @@ import {
   MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
+  Monitor,
   Play,
   QrCode,
   Radio,
@@ -26,6 +29,7 @@ import {
 } from 'lucide-react';
 import { QuestionVisual } from './QuestionVisual.tsx';
 import { QrCodeSvg } from './QrCodeSvg.tsx';
+import { ConfettiBurst } from './ConfettiBurst.tsx';
 import {
   AVATAR_FRAMES,
   STUDIO_EMOTES,
@@ -117,9 +121,20 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastAttemptedCode, setLastAttemptedCode] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [broadcastMode, setBroadcastMode] = useState(false);
   const [liveEmotes, setLiveEmotes] = useState<RoomEmoteEvent[]>([]);
   const [liveChats, setLiveChats] = useState<RoomChatEvent[]>([]);
   const myDivision = computePvpDivision(profile.pvpRating);
+
+  useEffect(() => {
+    if (!broadcastMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBroadcastMode(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [broadcastMode]);
 
   const specCopy = {
     vi: {
@@ -772,18 +787,43 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 {room.code}
               </span>
               {!room.isRanked && (
-                <button
-                  onClick={handleCopyInvite}
-                  className="min-h-[38px] px-3 rounded-lg border border-white/15 bg-[#0E1A30] text-xs font-medium text-slate-200 hover:border-[#E5B84B] inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copied ? t.copied : t.copyInvite}
-                </button>
+                <>
+                  <button
+                    onClick={handleCopyInvite}
+                    className="min-h-[38px] px-3 rounded-lg border border-white/15 bg-[#0E1A30] text-xs font-medium text-slate-200 hover:border-[#E5B84B] inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? t.copied : t.copyInvite}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowQrModal(true)}
+                    className="min-h-[38px] px-3 rounded-lg border border-[#E5B84B]/45 bg-[#E5B84B]/12 text-xs font-semibold text-[#F2C964] hover:bg-[#E5B84B]/22 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>{lang === 'vi' ? 'Mã QR Phóng To' : 'Projector QR'}</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBroadcastMode((v) => !v)}
+              className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
+                broadcastMode
+                  ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200'
+                  : 'border-cyan-400/35 bg-[#0E1A30] text-cyan-200 hover:bg-cyan-500/15'
+              }`}
+              title={lang === 'vi' ? 'Chế độ trình chiếu Sân khấu TV toàn màn hình' : 'Full-screen TV Broadcast Stage Mode'}
+            >
+              <Monitor className="w-4 h-4" />
+              <span className="hidden sm:inline">
+                {lang === 'vi' ? 'Sân Khấu TV' : lang === 'ja' ? 'TVステージ' : lang === 'es' ? 'Modo TV' : 'TV Stage'}
+              </span>
+            </button>
             <button
               onClick={onToggleVoice}
               className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${
@@ -1042,6 +1082,35 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                         {mcCopy.nextQuestion}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const header = ['Rank', 'Player', 'Clan', 'Score', 'Streak', 'Round'];
+                        const rows = room.players.map((p, idx) => [
+                          String(idx + 1),
+                          `"${(p.name || '').replace(/"/g, '""')}"`,
+                          `"${(p.clanTag || '').replace(/"/g, '""')}"`,
+                          String(p.score),
+                          String(p.streak),
+                          `${room.currentRound}/${room.totalRounds}`,
+                        ]);
+                        const csvContent =
+                          '\uFEFF' + [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+                        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `trieuphu-live-${room.code}-r${room.currentRound}.csv`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="min-h-[42px] px-3.5 rounded-xl border border-emerald-400/45 bg-emerald-500/15 text-emerald-200 font-semibold text-xs hover:bg-emerald-500/25 inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>CSV</span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -1268,74 +1337,443 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
         )}
 
         {/* FINISHED PODIUM */}
-        {room.status === 'finished' && (
-          <div className="rounded-2xl bg-[#0E1A30] border border-[#E5B84B]/30 p-6 space-y-6">
-            <div className="text-center space-y-2">
-              <Crown className="w-10 h-10 text-[#E5B84B] mx-auto" />
-              <h2 className="text-2xl font-display font-bold text-white">{t.matchFinished}</h2>
-              {isTeam && room.teamScores ? (
-                <p className="text-sm text-[#F2C964]">
-                  {specCopy.teamWins}:{' '}
-                  <strong>
-                    {room.teamScores.gold >= room.teamScores.blue
-                      ? specCopy.teamGold
-                      : specCopy.teamBlue}
-                  </strong>{' '}
-                  ·{' '}
-                  <span className="font-mono-num">
-                    {room.teamScores.gold.toLocaleString()} - {room.teamScores.blue.toLocaleString()}
-                  </span>
-                </p>
-              ) : (
-                room.players[0] && (
-                  <p className="text-sm text-[#F2C964]">
-                    {t.winnerLabel}: <strong>{room.players[0].name}</strong> ·{' '}
-                    <span className="font-mono-num">{room.players[0].score.toLocaleString()} pts</span>
-                  </p>
-                )
-              )}
-            </div>
+        {room.status === 'finished' && (() => {
+          const top3 = room.players.slice(0, 3);
+          const podiumOrder = [top3[1], top3[0], top3[2]];
+          const exportCsv = () => {
+            const header = ['Rank', 'Player', 'Clan', 'Score', 'Streak', 'Status'];
+            const rows = room.players.map((p, idx) => [
+              String(idx + 1),
+              `"${(p.name || '').replace(/"/g, '""')}"`,
+              `"${(p.clanTag || '').replace(/"/g, '""')}"`,
+              String(p.score),
+              String(p.streak),
+              p.eliminated ? 'Eliminated' : 'Active',
+            ]);
+            const csvContent = '\uFEFF' + [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `trieuphu-room-${room.code}-${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+          };
 
-            <div className="divide-y divide-white/10">
-              {room.players.map((p, idx) => (
-                <div key={p.id} className="py-3 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono-num text-sm font-bold text-[#E5B84B] w-6">#{idx + 1}</span>
-                    <span className="text-sm font-medium text-white">
-                      {p.name} {p.id === profile.uid ? `(${t.youLabel})` : ''}
+          return (
+            <div className="rounded-2xl bg-[#0E1A30] border border-[#E5B84B]/30 p-6 space-y-6">
+              <ConfettiBurst active={true} />
+              <div className="text-center space-y-2">
+                <Crown className="w-10 h-10 text-[#E5B84B] mx-auto" />
+                <h2 className="text-2xl font-display font-bold text-white">{t.matchFinished}</h2>
+                {isTeam && room.teamScores ? (
+                  <p className="text-sm text-[#F2C964]">
+                    {specCopy.teamWins}:{' '}
+                    <strong>
+                      {room.teamScores.gold >= room.teamScores.blue
+                        ? specCopy.teamGold
+                        : specCopy.teamBlue}
+                    </strong>{' '}
+                    ·{' '}
+                    <span className="font-mono-num">
+                      {room.teamScores.gold.toLocaleString()} - {room.teamScores.blue.toLocaleString()}
+                    </span>
+                  </p>
+                ) : (
+                  room.players[0] && (
+                    <p className="text-sm text-[#F2C964]">
+                      {t.winnerLabel}: <strong>{room.players[0].name}</strong> ·{' '}
+                      <span className="font-mono-num">{room.players[0].score.toLocaleString()} pts</span>
+                    </p>
+                  )
+                )}
+              </div>
+
+              {/* Broadcast Top-3 Medal Podium */}
+              {top3.length >= 2 && (
+                <div className="grid grid-cols-3 gap-2.5 sm:gap-4 items-end max-w-xl mx-auto pt-4">
+                  {podiumOrder.map((p, slotIdx) => {
+                    if (!p) return <div key={slotIdx} />;
+                    const rank = slotIdx === 1 ? 1 : slotIdx === 0 ? 2 : 3;
+                    const heightCls = rank === 1 ? 'min-h-[144px]' : rank === 2 ? 'min-h-[116px]' : 'min-h-[96px]';
+                    const ringCls =
+                      rank === 1
+                        ? 'border-[#E5B84B] bg-gradient-to-b from-[#E5B84B]/22 to-[#060D1C]'
+                        : rank === 2
+                          ? 'border-slate-300/50 bg-gradient-to-b from-slate-300/14 to-[#060D1C]'
+                          : 'border-amber-700/60 bg-gradient-to-b from-amber-700/16 to-[#060D1C]';
+                    const medalText = rank === 1 ? '🥇 #1' : rank === 2 ? '🥈 #2' : '🥉 #3';
+                    return (
+                      <div
+                        key={p.id}
+                        className={`rounded-2xl border p-3 sm:p-4 text-center flex flex-col justify-between ${heightCls} ${ringCls}`}
+                      >
+                        <div className="text-xs font-mono-num font-extrabold text-[#F2C964]">
+                          {medalText}
+                        </div>
+                        <div className="font-display font-bold text-xs sm:text-sm text-white truncate">
+                          {p.name}
+                        </div>
+                        <div className="font-mono-num text-sm sm:text-base font-extrabold text-white">
+                          {p.score.toLocaleString()}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="divide-y divide-white/10">
+                {room.players.map((p, idx) => (
+                  <div key={p.id} className="py-3 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono-num text-sm font-bold text-[#E5B84B] w-6">#{idx + 1}</span>
+                      <span className="text-sm font-medium text-white">
+                        {p.name} {p.id === profile.uid ? `(${t.youLabel})` : ''}
+                      </span>
+                    </div>
+                    <span className="font-mono-num text-sm font-bold text-[#F2C964]">
+                      {p.score.toLocaleString()} pts
                     </span>
                   </div>
-                  <span className="font-mono-num text-sm font-bold text-[#F2C964]">
-                    {p.score.toLocaleString()} pts
-                  </span>
-                </div>
-              ))}
+                ))}
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-3">
+                {isHost && (
+                  <button
+                    onClick={() => sendWs({ type: 'start_match' })}
+                    className="min-h-[48px] px-6 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964]"
+                  >
+                    {t.playAgain}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={exportCsv}
+                  className="min-h-[48px] px-5 rounded-xl border border-emerald-400/45 bg-emerald-500/12 text-emerald-200 font-semibold text-sm hover:bg-emerald-500/20 inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{lang === 'vi' ? 'Xuất bảng điểm CSV' : 'Export CSV Scores'}</span>
+                </button>
+                {onOpenVictoryCard && !isSpectator && (
+                  <button
+                    onClick={onOpenVictoryCard}
+                    className="min-h-[48px] px-5 rounded-xl border border-[#E5B84B]/45 bg-[#060D1C] text-[#F2C964] font-semibold text-sm hover:bg-[#132340] inline-flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    {specCopy.shareCard}
+                  </button>
+                )}
+                <button
+                  onClick={handleLeaveRoom}
+                  className="min-h-[48px] px-6 rounded-xl border border-white/15 bg-[#060D1C] text-slate-200 font-medium text-sm whitespace-nowrap"
+                >
+                  {t.leaveRoom}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* TV Broadcast / Projector Full-Screen Stage Overlay */}
+        {broadcastMode && (
+          <div className="fixed inset-0 z-50 bg-[#060D1C] text-white overflow-y-auto p-5 sm:p-8 flex flex-col justify-between gap-6">
+            {/* Minimal Stage Header */}
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/10">
+              <div className="flex items-center gap-4">
+                <span className="font-mono-num text-2xl sm:text-3xl font-extrabold tracking-widest text-[#F2C964]">
+                  {room.code}
+                </span>
+                <span className="text-sm sm:text-base text-slate-300 font-mono-num">
+                  {room.status !== 'waiting'
+                    ? `${t.roundProgress} ${room.currentRound}/${room.totalRounds}`
+                    : `${contestants.length}/${maxCap} ${t.playerCol}`}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                {isMcHost && room.status === 'question' && (
+                  <button
+                    type="button"
+                    onClick={() => sendWs({ type: 'host_reveal_now' })}
+                    className="min-h-[44px] px-4 rounded-xl bg-amber-400 text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-amber-300 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Check className="w-4 h-4" />
+                    {mcCopy.revealNow}
+                  </button>
+                )}
+                {isMcHost && room.status === 'reveal' && (
+                  <button
+                    type="button"
+                    onClick={() => sendWs({ type: 'host_next_question' })}
+                    className="min-h-[44px] px-4 rounded-xl bg-emerald-400 text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-emerald-300 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <SkipForward className="w-4 h-4" />
+                    {mcCopy.nextQuestion}
+                  </button>
+                )}
+                {!room.isRanked && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQrModal(true)}
+                    className="min-h-[44px] px-3.5 rounded-xl border border-[#E5B84B]/45 bg-[#0E1A30] text-[#F2C964] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <QrCode className="w-4 h-4" />
+                    QR
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setBroadcastMode(false)}
+                  className="min-h-[44px] px-4 rounded-xl border border-white/20 bg-[#0E1A30] text-slate-200 hover:text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Minimize2 className="w-4 h-4" />
+                  {lang === 'vi' ? 'Thoát TV (Esc)' : 'Exit TV (Esc)'}
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap justify-center gap-3">
-              {isHost && (
-                <button
-                  onClick={() => sendWs({ type: 'start_match' })}
-                  className="min-h-[48px] px-6 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964]"
-                >
-                  {t.playAgain}
-                </button>
+            {/* Stage Main Body */}
+            <div className="flex-1 flex flex-col justify-center max-w-7xl w-full mx-auto">
+              {room.status === 'waiting' && (
+                <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-8 items-center">
+                  <div className="rounded-3xl bg-[#0E1A30] border border-[#E5B84B]/40 p-6 flex flex-col items-center gap-4 text-center">
+                    <QrCodeSvg value={inviteUrl} size={230} label={`ROOM ${room.code}`} />
+                    <div className="font-mono-num text-4xl font-extrabold tracking-widest text-[#F2C964]">
+                      {room.code}
+                    </div>
+                    <p className="text-xs text-slate-400 break-all">{inviteUrl}</p>
+                    {isHost && (
+                      <button
+                        type="button"
+                        onClick={() => sendWs({ type: 'start_match' })}
+                        className="w-full min-h-[52px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-base hover:bg-[#F2C964] inline-flex items-center justify-center gap-2"
+                      >
+                        <Play className="w-5 h-5" />
+                        {t.startMatch}
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-4">
+                    <h2 className="font-display font-bold text-2xl sm:text-3xl text-white">
+                      {t.playerCol} ({room.players.length})
+                    </h2>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {room.players.map((p) => (
+                        <div
+                          key={p.id}
+                          className="rounded-2xl bg-[#0E1A30] border border-white/12 px-4 py-3 flex items-center justify-between gap-2"
+                        >
+                          <span className="font-semibold text-base text-white truncate">{p.name}</span>
+                          <span className={`text-xs font-bold ${p.ready || p.isHost ? 'text-emerald-400' : 'text-slate-400'}`}>
+                            {p.ready || p.isHost ? '✓' : '...'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               )}
-              {onOpenVictoryCard && !isSpectator && (
-                <button
-                  onClick={onOpenVictoryCard}
-                  className="min-h-[48px] px-5 rounded-xl border border-[#E5B84B]/45 bg-[#060D1C] text-[#F2C964] font-semibold text-sm hover:bg-[#132340] inline-flex items-center gap-2"
-                >
-                  <Share2 className="w-4 h-4" />
-                  {specCopy.shareCard}
-                </button>
+
+              {(room.status === 'question' || room.status === 'reveal') && room.currentQuestion && (
+                <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-6 items-start">
+                  <div className="space-y-6">
+                    {/* Giant Timer & Bar */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-base sm:text-lg font-semibold text-slate-300">
+                          {t.categories[room.currentQuestion.category]} · {answeredCount}/{activePlayers.length} {t.answeredCount}
+                        </span>
+                        <span
+                          className={`font-mono-num text-3xl sm:text-5xl font-extrabold ${
+                            remainingSec <= 5 ? 'text-rose-400' : 'text-[#F2C964]'
+                          }`}
+                        >
+                          {room.status === 'question' ? `${remainingSec}s` : '✓'}
+                        </span>
+                      </div>
+                      <div className="h-3.5 rounded-full bg-[#0E1A30] overflow-hidden">
+                        <div
+                          className={`h-full transition-transform duration-200 origin-left ${
+                            remainingSec <= 5 ? 'bg-rose-500' : 'bg-[#E5B84B]'
+                          }`}
+                          style={{ transform: `scaleX(${room.status === 'question' ? remainingSec / 20 : 1})` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Oversized Question Panel */}
+                    <div className="rounded-3xl bg-[#0E1A30] border border-[#E5B84B]/30 p-7 sm:p-10 space-y-5">
+                      <h2 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl text-white leading-tight">
+                        {room.currentQuestion.text[lang]}
+                      </h2>
+                      {room.currentQuestion.visual && (
+                        <div className="flex justify-center">
+                          <QuestionVisual visual={room.currentQuestion.visual} lang={lang} />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Oversized 2x2 Options */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {room.currentQuestion.options[lang].map((opt, idx) => {
+                        const isCorrect = room.revealData?.correctIndex === idx;
+                        const distCount = room.answerDistribution?.[idx] ?? 0;
+                        const cls =
+                          room.status === 'reveal'
+                            ? isCorrect
+                              ? 'bg-emerald-950/90 border-emerald-400 text-emerald-50'
+                              : 'bg-[#091326] border-white/8 text-slate-500'
+                            : 'bg-[#11203B] border-white/15 text-white';
+                        return (
+                          <div
+                            key={idx}
+                            className={`min-h-[82px] rounded-2xl border-2 px-5 py-4 flex items-center justify-between gap-4 ${cls}`}
+                          >
+                            <div className="flex items-center gap-4 min-w-0">
+                              <span className="w-11 h-11 rounded-xl bg-[#060D1C] font-mono-num text-xl font-extrabold text-[#F2C964] flex items-center justify-center shrink-0">
+                                {LETTERS[idx]}
+                              </span>
+                              <span className="text-lg sm:text-2xl font-bold leading-snug">{opt}</span>
+                            </div>
+                            {room.status === 'reveal' && (
+                              <span className="font-mono-num text-lg font-bold shrink-0">
+                                {distCount}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {room.status === 'reveal' && room.revealData && (
+                      <div className="rounded-2xl bg-[#0E1A30] border border-emerald-400/35 px-6 py-4 text-base sm:text-lg text-slate-200">
+                        <strong className="text-emerald-300">{t.explanationLabel}: </strong>
+                        {room.revealData.explanation[lang]}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Live Stage Top-5 Leaderboard */}
+                  <div className="rounded-3xl bg-[#0E1A30] border border-white/12 p-5 space-y-4">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#F2C964] uppercase tracking-wider">
+                      <Crown className="w-4 h-4" />
+                      {lang === 'vi' ? 'Bảng Điểm Trực Tiếp' : 'Live Top 5'}
+                    </div>
+                    <div className="space-y-2.5">
+                      {[...room.players]
+                        .sort((a, b) => b.score - a.score)
+                        .slice(0, 6)
+                        .map((p, idx) => (
+                          <div
+                            key={p.id}
+                            className={`rounded-xl px-3.5 py-3 flex items-center justify-between gap-2 border ${
+                              idx === 0
+                                ? 'bg-[#E5B84B]/15 border-[#E5B84B]/50'
+                                : 'bg-[#060D1C] border-white/8'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="font-mono-num text-sm font-bold text-[#F2C964] w-6">
+                                #{idx + 1}
+                              </span>
+                              <span className="text-base font-semibold text-white truncate">
+                                {p.name}
+                              </span>
+                            </div>
+                            <span className="font-mono-num text-base font-extrabold text-[#F2C964] shrink-0">
+                              {p.score.toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                </div>
               )}
-              <button
-                onClick={handleLeaveRoom}
-                className="min-h-[48px] px-6 rounded-xl border border-white/15 bg-[#060D1C] text-slate-200 font-medium text-sm"
-              >
-                {t.leaveRoom}
-              </button>
+
+              {room.status === 'finished' && (
+                <div className="max-w-3xl mx-auto w-full text-center space-y-6">
+                  <div className="w-20 h-20 mx-auto rounded-3xl bg-[#E5B84B]/15 border border-[#E5B84B]/50 flex items-center justify-center">
+                    <Crown className="w-10 h-10 text-[#F2C964]" />
+                  </div>
+                  <h2 className="font-display font-extrabold text-4xl sm:text-5xl text-white">
+                    {room.players[0]?.name || 'Champion'}
+                  </h2>
+                  <div className="font-mono-num text-3xl font-bold text-[#F2C964]">
+                    {(room.players[0]?.score ?? 0).toLocaleString()} PTS
+                  </div>
+                  <div className="space-y-2.5 text-left">
+                    {room.players.slice(0, 5).map((p, idx) => (
+                      <div
+                        key={p.id}
+                        className="rounded-2xl bg-[#0E1A30] border border-white/12 px-5 py-3.5 flex items-center justify-between"
+                      >
+                        <span className="font-display font-bold text-lg text-white">
+                          <span className="font-mono-num text-[#F2C964] mr-3">#{idx + 1}</span>
+                          {p.name}
+                        </span>
+                        <span className="font-mono-num text-xl font-bold text-emerald-300">
+                          {p.score.toLocaleString()} pts
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Full-Screen Projector QR Room Join Modal */}
+        {showQrModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4">
+            <div className="w-full max-w-md rounded-3xl bg-[#0E1A30] border border-[#E5B84B]/50 p-6 sm:p-7 text-center space-y-5 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <div className="inline-flex items-center gap-2 text-sm font-bold text-[#F2C964]">
+                  <QrCode className="w-5 h-5" />
+                  <span>{mcCopy.scanQr}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowQrModal(false)}
+                  className="min-h-[40px] min-w-[40px] rounded-xl bg-[#060D1C] border border-white/10 text-slate-400 hover:text-white flex items-center justify-center"
+                  aria-label={t.close}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex justify-center">
+                <QrCodeSvg value={inviteUrl} size={236} label={`ROOM ${room.code}`} />
+              </div>
+
+              <div className="space-y-1">
+                <div className="font-mono-num text-3xl font-extrabold tracking-widest text-[#F2C964]">
+                  {room.code}
+                </div>
+                <p className="text-xs text-slate-300 break-all">{inviteUrl}</p>
+              </div>
+
+              <div className="flex justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleCopyInvite}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  <span>{copied ? t.copied : t.copyInvite}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQrModal(false)}
+                  className="min-h-[44px] px-5 rounded-xl border border-white/15 bg-[#060D1C] text-slate-200 font-semibold text-xs sm:text-sm whitespace-nowrap"
+                >
+                  {t.close}
+                </button>
+              </div>
             </div>
           </div>
         )}

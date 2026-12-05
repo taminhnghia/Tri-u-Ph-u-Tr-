@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
 import { soundEngine } from '../lib/soundEngine.ts';
-import type { LandmarkVisualId, Language, VisualSpec } from '../types/game.ts';
+import type { ConstellationId, LandmarkVisualId, Language, VisualSpec } from '../types/game.ts';
 
 interface QuestionVisualProps {
   visual?: VisualSpec;
@@ -358,6 +358,324 @@ function renderLandmark(landmark: LandmarkVisualId) {
   );
 }
 
+function renderTimeline(
+  title: string,
+  events: { year: string; label: string; highlight?: boolean }[]
+) {
+  const safeEvents = events.slice(0, 4);
+  const xs =
+    safeEvents.length === 4
+      ? [44, 128, 212, 296]
+      : safeEvents.length === 3
+        ? [62, 170, 278]
+        : [110, 230];
+  return (
+    <svg viewBox="0 0 340 124" className="w-full h-full" role="img" aria-label="Historical timeline visual">
+      <rect width="340" height="124" rx="12" fill="#060D1C" />
+      <text
+        x="170"
+        y="20"
+        textAnchor="middle"
+        fill="#94A3B8"
+        fontSize="10"
+        fontFamily="monospace"
+      >
+        {title}
+      </text>
+      <line x1="28" y1="62" x2="312" y2="62" stroke="rgba(229,184,75,0.35)" strokeWidth="2.5" />
+      <polygon points="312,58 320,62 312,66" fill="#E5B84B" />
+      {safeEvents.map((ev, idx) => {
+        const cx = xs[idx] ?? 170;
+        const isHi = Boolean(ev.highlight);
+        return (
+          <g key={`${ev.year}-${idx}`}>
+            {isHi && (
+              <circle
+                cx={cx}
+                cy="62"
+                r="13"
+                fill="rgba(229,184,75,0.18)"
+                stroke="#E5B84B"
+                strokeWidth="1.8"
+                strokeDasharray="3 2"
+              />
+            )}
+            <circle
+              cx={cx}
+              cy="62"
+              r={isHi ? 6.5 : 4.5}
+              fill={isHi ? '#F2C964' : '#38BDF8'}
+            />
+            <text
+              x={cx}
+              y="44"
+              textAnchor="middle"
+              fill={isHi ? '#F2C964' : '#E2E8F0'}
+              fontSize={isHi ? '12' : '11'}
+              fontWeight={isHi ? 'bold' : 'normal'}
+              fontFamily="monospace"
+            >
+              {ev.year}
+            </text>
+            <text
+              x={cx}
+              y="88"
+              textAnchor="middle"
+              fill={isHi ? '#FDE68A' : '#94A3B8'}
+              fontSize="9.5"
+            >
+              {ev.label.slice(0, 14)}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+const CONSTELLATION_DATA: Record<
+  ConstellationId,
+  { stars: [number, number, number][]; edges: [number, number][] }
+> = {
+  orion: {
+    stars: [
+      [88, 26, 3.6], // Betelgeuse
+      [172, 32, 3.0], // Bellatrix
+      [114, 66, 2.8], // Belt 1
+      [130, 63, 2.8], // Belt 2
+      [146, 60, 2.8], // Belt 3
+      [96, 106, 2.8], // Saiph
+      [168, 102, 3.8], // Rigel
+    ],
+    edges: [
+      [0, 1],
+      [0, 2],
+      [1, 4],
+      [2, 3],
+      [3, 4],
+      [2, 5],
+      [4, 6],
+      [5, 6],
+    ],
+  },
+  ursa_major: {
+    stars: [
+      [48, 38, 3.2],
+      [84, 44, 2.9],
+      [114, 58, 2.9],
+      [148, 66, 3.0],
+      [162, 98, 2.8],
+      [210, 92, 3.2],
+      [212, 54, 3.5],
+    ],
+    edges: [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [3, 4],
+      [4, 5],
+      [5, 6],
+      [6, 3],
+    ],
+  },
+  cassiopeia: {
+    stars: [
+      [56, 42, 3.2],
+      [96, 86, 3.5],
+      [134, 54, 3.4],
+      [172, 92, 3.1],
+      [212, 44, 3.2],
+    ],
+    edges: [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [3, 4],
+    ],
+  },
+  scorpius: {
+    stars: [
+      [66, 32, 2.8],
+      [74, 46, 2.8],
+      [68, 60, 2.6],
+      [96, 48, 3.8], // Antares
+      [126, 58, 2.6],
+      [152, 76, 2.7],
+      [172, 96, 2.8],
+      [196, 98, 2.9],
+      [206, 80, 3.1],
+      [194, 72, 2.8],
+    ],
+    edges: [
+      [0, 3],
+      [1, 3],
+      [2, 3],
+      [3, 4],
+      [4, 5],
+      [5, 6],
+      [6, 7],
+      [7, 8],
+      [8, 9],
+    ],
+  },
+  crux: {
+    stars: [
+      [130, 22, 3.4], // Gacrux
+      [130, 108, 4.0], // Acrux
+      [92, 56, 3.2], // Delta
+      [172, 62, 3.6], // Mimosa
+      [154, 82, 2.2], // Epsilon
+    ],
+    edges: [
+      [0, 1],
+      [2, 3],
+    ],
+  },
+  cygnus: {
+    stars: [
+      [130, 22, 3.8], // Deneb
+      [130, 62, 3.2], // Sadr
+      [130, 108, 3.0], // Albireo
+      [76, 68, 3.0], // Wing L
+      [184, 56, 3.0], // Wing R
+    ],
+    edges: [
+      [0, 1],
+      [1, 2],
+      [3, 1],
+      [1, 4],
+    ],
+  },
+};
+
+function renderConstellation(id: ConstellationId) {
+  const data = CONSTELLATION_DATA[id] ?? CONSTELLATION_DATA.orion;
+  const bgStars: [number, number, number][] = [
+    [22, 18, 0.9],
+    [40, 104, 0.8],
+    [72, 14, 0.7],
+    [118, 16, 0.8],
+    [232, 24, 1.0],
+    [244, 76, 0.8],
+    [228, 112, 0.9],
+    [32, 66, 0.7],
+    [186, 22, 0.8],
+    [80, 116, 0.7],
+  ];
+  return (
+    <svg viewBox="0 0 260 130" className="w-full h-full" role="img" aria-label="Star constellation diagram">
+      <defs>
+        <radialGradient id="skyGlow" cx="50%" cy="50%" r="60%">
+          <stop offset="0%" stopColor="#122245" />
+          <stop offset="100%" stopColor="#050A17" />
+        </radialGradient>
+      </defs>
+      <rect width="260" height="130" rx="12" fill="url(#skyGlow)" />
+      {bgStars.map(([x, y, r], i) => (
+        <circle key={`bg-${i}`} cx={x} cy={y} r={r} fill="#94A3B8" opacity="0.45" />
+      ))}
+      {data.edges.map(([a, b], idx) => {
+        const s1 = data.stars[a];
+        const s2 = data.stars[b];
+        if (!s1 || !s2) return null;
+        return (
+          <line
+            key={`edge-${idx}`}
+            x1={s1[0]}
+            y1={s1[1]}
+            x2={s2[0]}
+            y2={s2[1]}
+            stroke="#38BDF8"
+            strokeWidth="1.5"
+            strokeDasharray="4 3"
+            opacity="0.75"
+          />
+        );
+      })}
+      {data.stars.map(([x, y, r], idx) => (
+        <g key={`star-${idx}`}>
+          <circle cx={x} cy={y} r={r + 3.5} fill="#E5B84B" opacity="0.2" />
+          <circle cx={x} cy={y} r={r} fill="#F8FAFC" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function renderWorldPin(lat: number, lon: number, regionHint?: string) {
+  // Equirectangular projection onto 340x160 viewBox
+  const px = Math.max(12, Math.min(328, ((lon + 180) / 360) * 340));
+  const py = Math.max(12, Math.min(148, ((90 - lat) / 180) * 160));
+  const latLabel = `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'}`;
+  const lonLabel = `${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}`;
+  return (
+    <svg viewBox="0 0 340 160" className="w-full h-full" role="img" aria-label="World map coordinate pin">
+      <rect width="340" height="160" rx="12" fill="#060D1C" />
+      {[40, 80, 120].map((y) => (
+        <line key={`lat-${y}`} x1="0" y1={y} x2="340" y2={y} stroke="rgba(148,163,184,0.12)" strokeDasharray="2 3" />
+      ))}
+      {[85, 170, 255].map((x) => (
+        <line key={`lon-${x}`} x1={x} y1="0" x2={x} y2="160" stroke="rgba(148,163,184,0.12)" strokeDasharray="2 3" />
+      ))}
+      <g fill="#16294A" stroke="rgba(56,189,248,0.28)" strokeWidth="0.9">
+        <path d="M22,28 L66,22 L92,38 L104,54 L84,74 L68,78 L58,64 L36,54 Z" />
+        <path d="M84,84 L106,86 L120,104 L110,136 L94,142 L86,112 Z" />
+        <path d="M150,24 L188,22 L196,42 L176,50 L152,48 Z" />
+        <path d="M152,56 L192,56 L208,78 L192,126 L174,128 L162,92 L148,76 Z" />
+        <path d="M196,24 L276,22 L302,42 L288,74 L256,82 L228,74 L204,56 Z" />
+        <path d="M266,102 L304,100 L312,124 L288,132 L268,120 Z" />
+      </g>
+      <line x1={px} y1="6" x2={px} y2="154" stroke="rgba(229,184,75,0.28)" strokeDasharray="3 3" />
+      <line x1="6" y1={py} x2="334" y2={py} stroke="rgba(229,184,75,0.28)" strokeDasharray="3 3" />
+      <circle cx={px} cy={py} r="13" fill="rgba(229,184,75,0.18)" stroke="#E5B84B" strokeWidth="1.4" />
+      <circle cx={px} cy={py} r="5.5" fill="#F2C964" stroke="#060D1C" strokeWidth="1.5" />
+      <rect x="8" y="136" width="154" height="18" rx="4" fill="rgba(6,13,28,0.86)" />
+      <text x="14" y="149" fill="#F2C964" fontSize="9.5" fontFamily="monospace" fontWeight="bold">
+        {latLabel} · {lonLabel}{regionHint ? ` · ${regionHint.slice(0, 12)}` : ''}
+      </text>
+    </svg>
+  );
+}
+
+function renderSpectrum(title: string, bars: number[], frequencyLabel?: string) {
+  const safeBars = (bars.length > 0 ? bars : [25, 55, 85, 100, 72, 45, 68, 90, 50, 32, 60, 40]).slice(0, 16);
+  const maxVal = Math.max(1, ...safeBars);
+  const barStep = 280 / safeBars.length;
+  return (
+    <svg viewBox="0 0 320 120" className="w-full h-full" role="img" aria-label="Audio spectrum waveform">
+      <rect width="320" height="120" rx="12" fill="#060D1C" />
+      <text x="16" y="20" fill="#94A3B8" fontSize="10" fontFamily="monospace">
+        {title.slice(0, 34)}
+      </text>
+      {frequencyLabel && (
+        <text x="304" y="20" textAnchor="end" fill="#F2C964" fontSize="10" fontFamily="monospace" fontWeight="bold">
+          {frequencyLabel.slice(0, 16)}
+        </text>
+      )}
+      <line x1="20" y1="68" x2="300" y2="68" stroke="rgba(255,255,255,0.12)" strokeDasharray="3 3" />
+      {safeBars.map((val, idx) => {
+        const norm = Math.max(0.14, val / maxVal);
+        const halfH = norm * 34;
+        const x = 24 + idx * barStep;
+        const w = Math.max(5, barStep - 6);
+        const isPeak = norm >= 0.85;
+        return (
+          <rect
+            key={`spec-${idx}`}
+            x={x}
+            y={68 - halfH}
+            width={w}
+            height={halfH * 2}
+            rx={w / 2}
+            fill={isPeak ? '#E5B84B' : '#38BDF8'}
+            opacity={isPeak ? 0.95 : 0.72}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
 const AudioTriviaPlayer: React.FC<{ preset: string; label: string; compact?: boolean }> = ({
   preset,
   label,
@@ -537,6 +855,62 @@ export const QuestionVisual: React.FC<QuestionVisualProps> = ({ visual, compact 
         label={visual.label || fallbackLabel[lang]}
         compact={compact}
       />
+    );
+  }
+
+  if (visual.kind === 'timeline') {
+    return (
+      <div className="flex justify-center">
+        <div
+          className={`${
+            compact ? 'w-full max-w-xs h-24' : 'w-full max-w-md h-32'
+          } rounded-xl overflow-hidden border border-white/15 bg-[#060D1C]`}
+        >
+          {renderTimeline(visual.title, visual.events)}
+        </div>
+      </div>
+    );
+  }
+
+  if (visual.kind === 'constellation') {
+    return (
+      <div className="flex justify-center">
+        <div
+          className={`${
+            compact ? 'w-56 h-28' : 'w-72 h-36'
+          } rounded-xl overflow-hidden border border-white/15 bg-[#060D1C]`}
+        >
+          {renderConstellation(visual.constellation)}
+        </div>
+      </div>
+    );
+  }
+
+  if (visual.kind === 'world_pin') {
+    return (
+      <div className="flex justify-center">
+        <div
+          className={`${
+            compact ? 'w-full max-w-xs h-32' : 'w-full max-w-md h-44'
+          } rounded-xl overflow-hidden border border-white/15 bg-[#060D1C]`}
+        >
+          {renderWorldPin(visual.lat, visual.lon, visual.regionHint)}
+        </div>
+      </div>
+    );
+  }
+
+  if (visual.kind === 'spectrum') {
+    return (
+      <div className="flex justify-center">
+        <div
+          className={`${
+            compact ? 'w-full max-w-xs h-24' : 'w-full max-w-md h-32'
+          } rounded-xl overflow-hidden border border-white/15 bg-[#060D1C]`}
+        >
+          {renderSpectrum(visual.title, visual.bars, visual.frequencyLabel)}
+        </div>
+      </div>
     );
   }
 

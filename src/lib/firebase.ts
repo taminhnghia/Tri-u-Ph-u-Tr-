@@ -13,12 +13,14 @@ import {
   getDocFromServer,
   getDocs,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -43,9 +45,32 @@ import type {
 } from '../types/game.ts';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      { experimentalForceLongPolling: true },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
 export const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
+
+function isTransientOfflineError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  return (
+    code === 'unavailable' ||
+    msg.includes('the client is offline') ||
+    msg.includes('Could not reach Cloud Firestore backend')
+  );
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -254,13 +279,13 @@ function sanitizeProfileFields(user: User, input: UserProfileData) {
     itemSafetyShield: clampInt(input.itemSafetyShield, 0, 99),
     itemDoublePrize: clampInt(input.itemDoublePrize, 0, 99),
     itemExpertHint: clampInt(input.itemExpertHint, 0, 99),
-    unlockedRewards: sanitizeStringList(input.unlockedRewards, 30),
-    downloadedPackIds: sanitizeStringList(input.downloadedPackIds, 30),
+    unlockedRewards: sanitizeStringList(input.unlockedRewards, 40),
+    downloadedPackIds: sanitizeStringList(input.downloadedPackIds, 60),
     pvpRating: clampInt(input.pvpRating ?? 1000, 0, 10_000),
     loginStreak: clampInt(input.loginStreak ?? 0, 0, 3650),
     lastCheckInDate: sanitizeDateKey(input.lastCheckInDate),
     lastDailyDate: sanitizeDateKey(input.lastDailyDate),
-    achievements: sanitizeStringList(input.achievements ?? [], 30),
+    achievements: sanitizeStringList(input.achievements ?? [], 40),
     equippedFrame: sanitizeFrame(input.equippedFrame),
     blitzBestScore: clampInt(input.blitzBestScore ?? 0, 0, 1_000_000),
     royaleWins: clampInt(input.royaleWins ?? 0, 0, 100_000),
@@ -276,6 +301,8 @@ function sanitizeProfileFields(user: User, input: UserProfileData) {
     tournamentCups: clampInt(input.tournamentCups ?? 0, 0, 10_000),
     endlessBestStreak: clampInt(input.endlessBestStreak ?? 0, 0, 10_000),
     summitBestScore: clampInt(input.summitBestScore ?? 0, 0, 5_000),
+    jeopardyBestScore: clampInt(input.jeopardyBestScore ?? 0, 0, 50_000),
+    worldTourStars: clampInt(input.worldTourStars ?? 0, 0, 30),
     battleCry: sanitizeBattleCry(input.battleCry),
   };
 }
@@ -293,6 +320,9 @@ export async function loadOrCreateUserProfile(
   try {
     existingSnap = await getDoc(userRef);
   } catch (error) {
+    if (isTransientOfflineError(error)) {
+      return localState;
+    }
     handleFirestoreError(error, OperationType.GET, userPath);
   }
 
@@ -314,12 +344,15 @@ export async function loadOrCreateUserProfile(
       itemSafetyShield: Math.max(cloud.itemSafetyShield ?? 0, localState.itemSafetyShield ?? 0),
       itemDoublePrize: Math.max(cloud.itemDoublePrize ?? 0, localState.itemDoublePrize ?? 0),
       itemExpertHint: Math.max(cloud.itemExpertHint ?? 0, localState.itemExpertHint ?? 0),
-      unlockedRewards: sanitizeStringList([...(cloud.unlockedRewards || []), ...(localState.unlockedRewards || [])]),
-      downloadedPackIds: sanitizeStringList([
-        'core-classic',
-        ...(cloud.downloadedPackIds || []),
-        ...(localState.downloadedPackIds || []),
-      ]),
+      unlockedRewards: sanitizeStringList([...(cloud.unlockedRewards || []), ...(localState.unlockedRewards || [])], 40),
+      downloadedPackIds: sanitizeStringList(
+        [
+          'core-classic',
+          ...(cloud.downloadedPackIds || []),
+          ...(localState.downloadedPackIds || []),
+        ],
+        60
+      ),
       pvpRating: Math.max(cloud.pvpRating ?? 1000, localState.pvpRating ?? 1000),
       loginStreak: Math.max(cloud.loginStreak ?? 0, localState.loginStreak ?? 0),
       lastCheckInDate:
@@ -330,7 +363,7 @@ export async function loadOrCreateUserProfile(
         (localState.lastDailyDate || '') > (cloud.lastDailyDate || '')
           ? sanitizeDateKey(localState.lastDailyDate)
           : sanitizeDateKey(cloud.lastDailyDate),
-      achievements: sanitizeStringList([...(cloud.achievements || []), ...(localState.achievements || [])]),
+      achievements: sanitizeStringList([...(cloud.achievements || []), ...(localState.achievements || [])], 40),
       equippedFrame: sanitizeFrame(
         localState.equippedFrame && localState.equippedFrame !== 'default'
           ? localState.equippedFrame
@@ -370,6 +403,8 @@ export async function loadOrCreateUserProfile(
       tournamentCups: Math.max(cloud.tournamentCups ?? 0, localState.tournamentCups ?? 0),
       endlessBestStreak: Math.max(cloud.endlessBestStreak ?? 0, localState.endlessBestStreak ?? 0),
       summitBestScore: Math.max(cloud.summitBestScore ?? 0, localState.summitBestScore ?? 0),
+      jeopardyBestScore: Math.max(cloud.jeopardyBestScore ?? 0, localState.jeopardyBestScore ?? 0),
+      worldTourStars: Math.max(cloud.worldTourStars ?? 0, localState.worldTourStars ?? 0),
       battleCry: sanitizeBattleCry(cloud.battleCry || localState.battleCry),
     };
 
@@ -408,6 +443,8 @@ export async function loadOrCreateUserProfile(
       tournamentCups: sanitized.tournamentCups,
       endlessBestStreak: sanitized.endlessBestStreak,
       summitBestScore: sanitized.summitBestScore,
+      jeopardyBestScore: sanitized.jeopardyBestScore,
+      worldTourStars: sanitized.worldTourStars,
       battleCry: sanitized.battleCry,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -419,7 +456,91 @@ export async function loadOrCreateUserProfile(
   return sanitized;
 }
 
-export async function syncUserProfileToCloud(
+const ALLOWED_USER_PROFILE_KEYS = new Set([
+  'uid',
+  'displayName',
+  'email',
+  'photoUrl',
+  'goldCoins',
+  'bestScore',
+  'totalWins',
+  'gamesPlayed',
+  'highestLevel',
+  'winStreak',
+  'preferredLang',
+  'itemTimeFreeze',
+  'itemSafetyShield',
+  'itemDoublePrize',
+  'itemExpertHint',
+  'unlockedRewards',
+  'downloadedPackIds',
+  'pvpRating',
+  'loginStreak',
+  'lastCheckInDate',
+  'lastDailyDate',
+  'achievements',
+  'equippedFrame',
+  'blitzBestScore',
+  'royaleWins',
+  'clanId',
+  'clanTag',
+  'lastClanChestWeek',
+  'seasonXp',
+  'claimedSeasonTiers',
+  'unlockedThemes',
+  'equippedTheme',
+  'equippedTitle',
+  'defeatedBosses',
+  'tournamentCups',
+  'endlessBestStreak',
+  'summitBestScore',
+  'jeopardyBestScore',
+  'worldTourStars',
+  'battleCry',
+  'createdAt',
+  'updatedAt',
+]);
+
+const ALLOWED_LEADERBOARD_KEYS = new Set([
+  'userId',
+  'displayName',
+  'photoUrl',
+  'bestScore',
+  'totalWins',
+  'highestLevel',
+  'rankTier',
+  'preferredLang',
+  'pvpRating',
+  'equippedFrame',
+  'clanTag',
+  'blitzBestScore',
+  'royaleWins',
+  'equippedTitle',
+  'seasonLevel',
+  'tournamentCups',
+  'endlessBestStreak',
+  'summitBestScore',
+  'jeopardyBestScore',
+  'worldTourStars',
+  'battleCry',
+  'createdAt',
+  'updatedAt',
+]);
+
+let activeProfileSyncChain: Promise<void> = Promise.resolve();
+
+export function syncUserProfileToCloud(
+  user: User,
+  profile: UserProfileData
+): Promise<void> {
+  const run = activeProfileSyncChain
+    .catch(() => undefined)
+    .then(() => executeSyncUserProfileToCloud(user, profile));
+  activeProfileSyncChain = run.catch(() => undefined);
+  return run;
+}
+
+async function executeSyncUserProfileToCloud(
   user: User,
   profile: UserProfileData
 ): Promise<void> {
@@ -427,56 +548,173 @@ export async function syncUserProfileToCloud(
   const lbPath = `leaderboard/${user.uid}`;
   const sanitized = sanitizeProfileFields(user, profile);
 
+  const userRef = doc(db, 'users', user.uid);
+  let userSnapData: Record<string, unknown> | null = null;
   try {
-    await updateDoc(doc(db, 'users', user.uid), {
-      displayName: sanitized.displayName,
-      photoUrl: sanitized.photoUrl,
-      goldCoins: sanitized.goldCoins,
-      bestScore: sanitized.bestScore,
-      totalWins: sanitized.totalWins,
-      gamesPlayed: sanitized.gamesPlayed,
-      highestLevel: sanitized.highestLevel,
-      winStreak: sanitized.winStreak,
-      preferredLang: sanitized.preferredLang,
-      itemTimeFreeze: sanitized.itemTimeFreeze,
-      itemSafetyShield: sanitized.itemSafetyShield,
-      itemDoublePrize: sanitized.itemDoublePrize,
-      itemExpertHint: sanitized.itemExpertHint,
-      unlockedRewards: sanitized.unlockedRewards,
-      downloadedPackIds: sanitized.downloadedPackIds,
-      pvpRating: sanitized.pvpRating,
-      loginStreak: sanitized.loginStreak,
-      lastCheckInDate: sanitized.lastCheckInDate,
-      lastDailyDate: sanitized.lastDailyDate,
-      achievements: sanitized.achievements,
-      equippedFrame: sanitized.equippedFrame,
-      blitzBestScore: sanitized.blitzBestScore,
-      royaleWins: sanitized.royaleWins,
-      clanId: sanitized.clanId,
-      clanTag: sanitized.clanTag,
-      lastClanChestWeek: sanitized.lastClanChestWeek,
-      seasonXp: sanitized.seasonXp,
-      claimedSeasonTiers: sanitized.claimedSeasonTiers,
-      unlockedThemes: sanitized.unlockedThemes,
-      equippedTheme: sanitized.equippedTheme,
-      equippedTitle: sanitized.equippedTitle,
-      defeatedBosses: sanitized.defeatedBosses,
-      tournamentCups: sanitized.tournamentCups,
-      endlessBestStreak: sanitized.endlessBestStreak,
-      summitBestScore: sanitized.summitBestScore,
-      battleCry: sanitized.battleCry,
-      updatedAt: serverTimestamp(),
-    });
+    const snap = await getDoc(userRef);
+    userSnapData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, userPath);
+    if (isTransientOfflineError(error)) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
+
+  const mutableUserFields = {
+    displayName: sanitized.displayName,
+    photoUrl: sanitized.photoUrl,
+    goldCoins: sanitized.goldCoins,
+    bestScore: sanitized.bestScore,
+    totalWins: sanitized.totalWins,
+    gamesPlayed: sanitized.gamesPlayed,
+    highestLevel: sanitized.highestLevel,
+    winStreak: sanitized.winStreak,
+    preferredLang: sanitized.preferredLang,
+    itemTimeFreeze: sanitized.itemTimeFreeze,
+    itemSafetyShield: sanitized.itemSafetyShield,
+    itemDoublePrize: sanitized.itemDoublePrize,
+    itemExpertHint: sanitized.itemExpertHint,
+    unlockedRewards: sanitized.unlockedRewards,
+    downloadedPackIds: sanitized.downloadedPackIds,
+    pvpRating: sanitized.pvpRating,
+    loginStreak: sanitized.loginStreak,
+    lastCheckInDate: sanitized.lastCheckInDate,
+    lastDailyDate: sanitized.lastDailyDate,
+    achievements: sanitized.achievements,
+    equippedFrame: sanitized.equippedFrame,
+    blitzBestScore: sanitized.blitzBestScore,
+    royaleWins: sanitized.royaleWins,
+    clanId: sanitized.clanId,
+    clanTag: sanitized.clanTag,
+    lastClanChestWeek: sanitized.lastClanChestWeek,
+    seasonXp: sanitized.seasonXp,
+    claimedSeasonTiers: sanitized.claimedSeasonTiers,
+    unlockedThemes: sanitized.unlockedThemes,
+    equippedTheme: sanitized.equippedTheme,
+    equippedTitle: sanitized.equippedTitle,
+    defeatedBosses: sanitized.defeatedBosses,
+    tournamentCups: sanitized.tournamentCups,
+    endlessBestStreak: sanitized.endlessBestStreak,
+    summitBestScore: sanitized.summitBestScore,
+    jeopardyBestScore: sanitized.jeopardyBestScore,
+    worldTourStars: sanitized.worldTourStars,
+    battleCry: sanitized.battleCry,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (userSnapData) {
+    const existingKeys = Object.keys(userSnapData);
+    const extraKeys = existingKeys.filter((k) => !ALLOWED_USER_PROFILE_KEYS.has(k));
+    const hasExtraKey = extraKeys.length > 0;
+    const hasValidCreatedAt = userSnapData.createdAt instanceof Timestamp;
+    const hasValidEmail = typeof userSnapData.email === 'string' && userSnapData.email.length <= 160;
+    const hasValidUid = userSnapData.uid === user.uid;
+    const needsMigration = hasExtraKey || !hasValidCreatedAt || !hasValidEmail || !hasValidUid;
+
+    try {
+      if (needsMigration) {
+        await setDoc(userRef, {
+          ...sanitized,
+          email: hasValidEmail ? String(userSnapData.email) : sanitized.email,
+          createdAt: hasValidCreatedAt ? userSnapData.createdAt : serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(userRef, mutableUserFields);
+      }
+    } catch (error) {
+      if (isTransientOfflineError(error)) {
+        throw error;
+      }
+      // Retry once against a fresh server read in case local cache was stale
+      try {
+        const freshSnap = await getDocFromServer(userRef);
+        if (freshSnap.exists()) {
+          const freshData = freshSnap.data() as Record<string, unknown>;
+          const freshExtra = Object.keys(freshData).some((k) => !ALLOWED_USER_PROFILE_KEYS.has(k));
+          const freshCreatedOk = freshData.createdAt instanceof Timestamp;
+          const freshEmailOk = typeof freshData.email === 'string' && freshData.email.length <= 160;
+          const freshUidOk = freshData.uid === user.uid;
+          if (freshExtra || !freshCreatedOk || !freshEmailOk || !freshUidOk) {
+            await setDoc(userRef, {
+              ...sanitized,
+              email: freshEmailOk ? String(freshData.email) : sanitized.email,
+              createdAt: freshCreatedOk ? freshData.createdAt : serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            userSnapData = freshData;
+          } else {
+            throw error;
+          }
+        } else {
+          await setDoc(userRef, {
+            ...sanitized,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (retryError) {
+        if (isTransientOfflineError(retryError)) {
+          throw retryError;
+        }
+        const existingKeySet = new Set(existingKeys);
+        const missingKeys = Array.from(ALLOWED_USER_PROFILE_KEYS).filter((k) => !existingKeySet.has(k));
+        const failedChecks: string[] = [];
+        if (!user.emailVerified) failedChecks.push('emailVerified');
+        if (!/^[a-zA-Z0-9_\-]+$/.test(user.uid)) failedChecks.push('uidRegex');
+        if (sanitized.displayName.length < 1 || sanitized.displayName.length > 60) failedChecks.push('displayNameLen');
+        if (sanitized.photoUrl.length > 500) failedChecks.push('photoUrlLen');
+        if (sanitized.battleCry.length > 60) failedChecks.push('battleCryLen');
+        if (sanitized.clanTag.length > 8) failedChecks.push('clanTagLen');
+        if (sanitized.downloadedPackIds.length > 60) failedChecks.push('downloadedPackIdsMax');
+        if (sanitized.unlockedRewards.length > 40) failedChecks.push('unlockedRewardsMax');
+        if (sanitized.achievements.length > 40) failedChecks.push('achievementsMax');
+        const diag = {
+          needsMigration,
+          hasValidUid,
+          hasValidEmail,
+          hasValidCreatedAt,
+          createdAtType: userSnapData.createdAt === null ? 'null' : typeof userSnapData.createdAt,
+          extraKeys,
+          missingKeys,
+          failedChecks,
+          existingKeyCount: existingKeys.length,
+          downloadedPackCount: sanitized.downloadedPackIds.length,
+          rewardsCount: sanitized.unlockedRewards.length,
+          achievementsCount: sanitized.achievements.length,
+        };
+        const baseMsg = retryError instanceof Error ? retryError.message : String(retryError);
+        handleFirestoreError(
+          new Error(`${baseMsg} [diag:${JSON.stringify(diag)}]`),
+          OperationType.UPDATE,
+          userPath
+        );
+      }
+    }
+  } else {
+    try {
+      await setDoc(userRef, {
+        ...sanitized,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      if (isTransientOfflineError(error)) {
+        throw error;
+      }
+      handleFirestoreError(error, OperationType.CREATE, userPath);
+    }
   }
 
   const lbRef = doc(db, 'leaderboard', user.uid);
-  let lbExists = false;
+  let lbSnapData: Record<string, unknown> | null = null;
   try {
     const snap = await getDoc(lbRef);
-    lbExists = snap.exists();
+    lbSnapData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
   } catch (error) {
+    if (isTransientOfflineError(error)) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.GET, lbPath);
   }
 
@@ -498,14 +736,32 @@ export async function syncUserProfileToCloud(
     tournamentCups: sanitized.tournamentCups,
     endlessBestStreak: sanitized.endlessBestStreak,
     summitBestScore: sanitized.summitBestScore,
+    jeopardyBestScore: sanitized.jeopardyBestScore,
+    worldTourStars: sanitized.worldTourStars,
     battleCry: sanitized.battleCry,
     updatedAt: serverTimestamp(),
   };
 
-  if (lbExists) {
+  if (lbSnapData) {
+    const hasExtraKey = Object.keys(lbSnapData).some((k) => !ALLOWED_LEADERBOARD_KEYS.has(k));
+    const hasValidCreatedAt = lbSnapData.createdAt instanceof Timestamp;
+    const hasValidUid = lbSnapData.userId === user.uid;
+    const needsMigration = hasExtraKey || !hasValidCreatedAt || !hasValidUid;
+
     try {
-      await updateDoc(lbRef, lbBase);
+      if (needsMigration) {
+        await setDoc(lbRef, {
+          userId: user.uid,
+          ...lbBase,
+          createdAt: hasValidCreatedAt ? lbSnapData.createdAt : serverTimestamp(),
+        });
+      } else {
+        await updateDoc(lbRef, lbBase);
+      }
     } catch (error) {
+      if (isTransientOfflineError(error)) {
+        throw error;
+      }
       handleFirestoreError(error, OperationType.UPDATE, lbPath);
     }
   } else {
@@ -516,6 +772,9 @@ export async function syncUserProfileToCloud(
         createdAt: serverTimestamp(),
       });
     } catch (error) {
+      if (isTransientOfflineError(error)) {
+        throw error;
+      }
       handleFirestoreError(error, OperationType.CREATE, lbPath);
     }
   }
@@ -556,6 +815,8 @@ export function subscribeLeaderboard(
           tournamentCups: clampInt(Number(data.tournamentCups ?? 0), 0, 10_000),
           endlessBestStreak: clampInt(Number(data.endlessBestStreak ?? 0), 0, 10_000),
           summitBestScore: clampInt(Number(data.summitBestScore ?? 0), 0, 5_000),
+          jeopardyBestScore: clampInt(Number(data.jeopardyBestScore ?? 0), 0, 50_000),
+          worldTourStars: clampInt(Number(data.worldTourStars ?? 0), 0, 30),
           battleCry: sanitizeBattleCry(typeof data.battleCry === 'string' ? data.battleCry : ''),
         };
       });
@@ -609,6 +870,9 @@ export async function fetchClaimedRewardIds(user: User): Promise<string[]> {
     const snap = await getDocs(q);
     return snap.docs.map((d) => String(d.data().rewardId ?? '')).filter(Boolean);
   } catch (error) {
+    if (isTransientOfflineError(error)) {
+      return [];
+    }
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }

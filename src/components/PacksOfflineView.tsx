@@ -7,6 +7,7 @@ import {
   Edit3,
   FileText,
   Globe,
+  Headphones,
   Heart,
   KeyRound,
   Loader2,
@@ -15,6 +16,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Upload,
   WifiOff,
 } from 'lucide-react';
 import { TRANSLATIONS } from '../data/i18n.ts';
@@ -39,8 +41,11 @@ interface PacksOfflineViewProps {
   onRemovePack: (packId: string) => void;
   onPlayPack: (packId: string | 'all') => void;
   onOpenStudyNotebook: () => void;
+  onAudioStudyPack?: (packId: string) => void;
   onOpenStudio: (pack?: QuestionPackFull | null) => void;
   onImportSharedCode: (code: string) => Promise<void>;
+  onLaunchExam?: () => void;
+  initialAiMode?: 'topic' | 'notes';
 }
 
 const TOPIC_SUGGESTIONS: Record<Language, string[]> = {
@@ -69,8 +74,11 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
   onRemovePack,
   onPlayPack,
   onOpenStudyNotebook,
+  onAudioStudyPack,
   onOpenStudio,
   onImportSharedCode,
+  onLaunchExam,
+  initialAiMode = 'topic',
 }) => {
   const t = TRANSLATIONS[lang];
   const [serverPacks, setServerPacks] = useState<QuestionPackMeta[]>(QUESTION_PACKS_META);
@@ -80,12 +88,18 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
   const [downloadingAll, setDownloadingAll] = useState(false);
 
   // AI Custom Topic & Notes-to-Quiz Generator state
-  const [aiMode, setAiMode] = useState<'topic' | 'notes'>('topic');
+  const [aiMode, setAiMode] = useState<'topic' | 'notes'>(initialAiMode);
   const [aiTopic, setAiTopic] = useState('');
   const [aiNotesTitle, setAiNotesTitle] = useState('');
   const [aiNotesText, setAiNotesText] = useState('');
+  const [aiNotesCount, setAiNotesCount] = useState<5 | 10 | 15>(10);
+  const [lastCreatedPack, setLastCreatedPack] = useState<QuestionPackFull | null>(null);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAiMode(initialAiMode);
+  }, [initialAiMode]);
 
   // Community Share Code Import & Hub state
   const [shareCodeInput, setShareCodeInput] = useState('');
@@ -253,6 +267,7 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
         throw new Error(data.error || 'Could not generate custom pack.');
       }
       onSaveCustomPack(data.pack);
+      setLastCreatedPack(data.pack);
       setAiTopic('');
       soundEngine.playVictory();
     } catch (err) {
@@ -269,16 +284,22 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
     setAiGenerating(true);
     setAiError(null);
     try {
-      const res = await fetch('/api/ai/generate-from-notes', {
+      const res = await fetch('/api/ai/notes-to-quiz', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: cleanNotes, title: aiNotesTitle.trim(), lang }),
+        body: JSON.stringify({
+          notes: cleanNotes,
+          title: aiNotesTitle.trim(),
+          lang,
+          count: aiNotesCount,
+        }),
       });
       const data = (await res.json()) as { pack?: QuestionPackFull; error?: string };
       if (!res.ok || !data.pack) {
         throw new Error(data.error || 'Could not generate quiz from notes.');
       }
       onSaveCustomPack(data.pack);
+      setLastCreatedPack(data.pack);
       setAiNotesText('');
       setAiNotesTitle('');
       soundEngine.playVictory();
@@ -303,17 +324,38 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
     }
   };
 
-  const handleImportFromHub = async (code: string) => {
+  const handleImportFromHub = async (code: string, playImmediately = false) => {
     if (!isOnline || importingHubCode) return;
     setImportingHubCode(code);
     try {
       await onImportSharedCode(code);
       soundEngine.playVictory();
+      if (playImmediately) {
+        onPlayPack(`studio-${code.toLowerCase()}`);
+      }
     } catch {
       // handled silently
     } finally {
       setImportingHubCode(null);
     }
+  };
+
+  const handleNotesFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      if (content.trim()) {
+        setAiNotesText(content.slice(0, 16000));
+        if (!aiNotesTitle.trim()) {
+          setAiNotesTitle(file.name.replace(/\.(txt|md|markdown|csv)$/i, '').slice(0, 70));
+        }
+        soundEngine.playClick();
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   const handleImportCode = async (e: React.FormEvent) => {
@@ -486,30 +528,62 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
           </>
         ) : (
           <form onSubmit={(e) => void handleGenerateFromNotes(e)} className="space-y-3">
-            <input
-              type="text"
-              value={aiNotesTitle}
-              onChange={(e) => setAiNotesTitle(e.target.value.slice(0, 70))}
-              placeholder={hubCopy.notesTitlePh}
-              disabled={!isOnline || aiGenerating}
-              className="w-full min-h-[44px] rounded-xl bg-[#060D1C] border border-white/15 px-4 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 disabled:opacity-50"
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5">
+              <input
+                type="text"
+                value={aiNotesTitle}
+                onChange={(e) => setAiNotesTitle(e.target.value.slice(0, 70))}
+                placeholder={hubCopy.notesTitlePh}
+                disabled={!isOnline || aiGenerating}
+                className="w-full min-h-[44px] rounded-xl bg-[#060D1C] border border-white/15 px-4 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 disabled:opacity-50"
+              />
+              <div className="inline-flex items-center rounded-xl bg-[#060D1C] border border-white/15 p-1 shrink-0">
+                {([5, 10, 15] as const).map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => setAiNotesCount(cnt)}
+                    disabled={aiGenerating}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs font-mono-num font-bold transition-colors whitespace-nowrap ${
+                      aiNotesCount === cnt
+                        ? 'bg-cyan-400 text-[#060D1C]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {cnt}Q
+                  </button>
+                ))}
+              </div>
+            </div>
             <textarea
-              rows={4}
+              rows={5}
               value={aiNotesText}
-              onChange={(e) => setAiNotesText(e.target.value.slice(0, 6000))}
+              onChange={(e) => setAiNotesText(e.target.value.slice(0, 16000))}
               placeholder={hubCopy.notesPh}
               disabled={!isOnline || aiGenerating}
               className="w-full rounded-xl bg-[#060D1C] border border-white/15 p-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 disabled:opacity-50"
             />
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-xs font-mono-num text-slate-400">
-                {aiNotesText.trim().length}/6000
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <label className="min-h-[38px] px-3.5 rounded-xl border border-cyan-400/35 bg-[#060D1C] hover:border-cyan-300 text-xs font-semibold text-cyan-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{lang === 'vi' ? 'Tải tệp .txt / .md / .csv' : 'Upload .txt / .md / .csv'}</span>
+                  <input
+                    type="file"
+                    accept=".txt,.md,.markdown,.csv,text/plain,text/markdown,text/csv"
+                    onChange={handleNotesFileUpload}
+                    disabled={!isOnline || aiGenerating}
+                    className="hidden"
+                  />
+                </label>
+                <span className="text-xs font-mono-num text-slate-400">
+                  {aiNotesText.trim().length.toLocaleString()}/16,000
+                </span>
+              </div>
               <button
                 type="submit"
                 disabled={!isOnline || aiGenerating || aiNotesText.trim().length < 40}
-                className="min-h-[44px] px-5 rounded-xl bg-cyan-400 text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-cyan-300 disabled:opacity-40 inline-flex items-center gap-2 whitespace-nowrap"
+                className="min-h-[44px] px-5 rounded-xl bg-cyan-400 text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-cyan-300 disabled:opacity-40 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
               >
                 {aiGenerating ? (
                   <>
@@ -519,12 +593,61 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
                 ) : (
                   <>
                     <FileText className="w-4 h-4" />
-                    {hubCopy.notesBtn}
+                    {lang === 'vi'
+                      ? `Tạo ${aiNotesCount} câu từ Tài liệu`
+                      : lang === 'ja'
+                        ? `資料から${aiNotesCount}問生成`
+                        : lang === 'es'
+                          ? `Crear ${aiNotesCount} preguntas`
+                          : `Generate ${aiNotesCount}Q from Notes`}
                   </>
                 )}
               </button>
             </div>
           </form>
+        )}
+
+        {lastCreatedPack && (
+          <div className="rounded-xl border border-emerald-400/35 bg-emerald-950/35 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5">
+                <Check className="w-4 h-4" />
+                {lang === 'vi' ? 'Đã tạo & lưu bộ câu hỏi AI:' : 'Saved custom AI quiz pack:'}
+              </div>
+              <div className="text-sm font-display font-bold text-white truncate">
+                {lastCreatedPack.title[lang] || lastCreatedPack.title.en} ·{' '}
+                <span className="font-mono-num text-[#F2C964]">{lastCreatedPack.questionCount}Q</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onPlayPack(lastCreatedPack.id)}
+                className="min-h-[38px] px-3.5 rounded-lg bg-[#E5B84B] text-[#060D1C] text-xs font-bold hover:bg-[#F2C964] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5" />
+                {lang === 'vi' ? 'Chơi Solo ngay' : 'Play Solo Now'}
+              </button>
+              {onLaunchExam && (
+                <button
+                  type="button"
+                  onClick={onLaunchExam}
+                  className="min-h-[38px] px-3.5 rounded-lg border border-cyan-400/40 bg-[#060D1C] text-cyan-200 hover:bg-cyan-500/15 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <BookOpenCheck className="w-3.5 h-3.5" />
+                  {lang === 'vi' ? 'Vào Phòng Thi Thử' : 'Open Mock Exam'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onOpenStudio(lastCreatedPack)}
+                className="min-h-[38px] px-3 rounded-lg border border-white/15 bg-[#060D1C] text-slate-200 hover:border-[#E5B84B]/50 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Studio
+              </button>
+            </div>
+          </div>
         )}
 
         {aiError && (
@@ -657,19 +780,30 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
                           {t.playWithPack}
                         </button>
                       ) : (
-                        <button
-                          type="button"
-                          disabled={importingHubCode === deck.shareCode}
-                          onClick={() => void handleImportFromHub(deck.shareCode)}
-                          className="min-h-[34px] px-3 rounded-lg bg-[#E5B84B] text-[#060D1C] text-xs font-bold hover:bg-[#F2C964] disabled:opacity-50 inline-flex items-center gap-1"
-                        >
-                          {importingHubCode === deck.shareCode ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Download className="w-3 h-3" />
-                          )}
-                          {hubCopy.importNow}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={importingHubCode === deck.shareCode}
+                            onClick={() => void handleImportFromHub(deck.shareCode, false)}
+                            className="min-h-[34px] px-2.5 rounded-lg border border-white/15 bg-[#0E1A30] text-slate-200 text-xs font-semibold hover:border-[#E5B84B]/50 disabled:opacity-50 inline-flex items-center gap-1"
+                          >
+                            {importingHubCode === deck.shareCode ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Download className="w-3 h-3" />
+                            )}
+                            {hubCopy.importNow}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={importingHubCode === deck.shareCode}
+                            onClick={() => void handleImportFromHub(deck.shareCode, true)}
+                            className="min-h-[34px] px-3 rounded-lg bg-[#E5B84B] text-[#060D1C] text-xs font-bold hover:bg-[#F2C964] disabled:opacity-50 inline-flex items-center gap-1"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            {lang === 'vi' ? 'Chơi ngay' : 'Play'}
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -761,6 +895,20 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
                       <Play className="w-4 h-4" />
                       {t.playWithPack}
                     </button>
+                    {onAudioStudyPack && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          onAudioStudyPack(pack.id);
+                        }}
+                        className="min-h-[44px] px-3.5 rounded-xl border border-emerald-400/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                        title={lang === 'vi' ? 'Nghe ôn Flashcard rảnh tay' : 'Hands-Free Audio Flashcards'}
+                      >
+                        <Headphones className="w-3.5 h-3.5" />
+                        {lang === 'vi' ? 'Nghe Ôn' : 'Audio'}
+                      </button>
+                    )}
                     {(isAi || isStudio) && (
                       <button
                         onClick={() => onOpenStudio(offlinePacks[pack.id])}

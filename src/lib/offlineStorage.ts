@@ -1,17 +1,22 @@
 import { ALL_QUESTIONS, QUESTION_PACKS_META } from '../data/questions.ts';
-import { getTodayUtcDateKey } from '../data/achievements.ts';
+import { getCurrentWeekKey, getTodayUtcDateKey } from '../data/achievements.ts';
 import { getDailyQuestsForDate } from '../data/progression.ts';
 import type {
   CategoryMasteryStat,
   DailyQuestMetric,
   DailyQuestState,
+  DailyTriathlonMedal,
+  DailyTriathlonRecord,
   Language,
   MatchHistoryRecord,
+  McPersona,
   Question,
   QuestionCategory,
   QuestionPackFull,
+  SrsCardState,
   StudioThemeId,
   UserProfileData,
+  WeeklyGoalState,
   WrongAnswerRecord,
 } from '../types/game.ts';
 
@@ -24,15 +29,31 @@ const WRONG_ANSWERS_KEY = 'tpdt_wrong_answers_v1';
 const CATEGORY_STATS_KEY = 'tpdt_category_stats_v1';
 const DAILY_QUESTS_KEY = 'tpdt_daily_quests_v1';
 const MATCH_HISTORY_KEY = 'tpdt_match_history_v1';
+const WORLD_TOUR_STARS_KEY = 'tpdt_world_tour_stars_v1';
+const SRS_CARDS_KEY = 'tpdt_srs_cards_v1';
+const WHEEL_SPIN_DATE_KEY = 'tpdt_wheel_spin_date_v1';
+const VISUAL_BLITZ_BEST_KEY = 'tpdt_visual_blitz_best_v1';
+const STREAK_FREEZE_KEY = 'tpdt_streak_freeze_v1';
+const WEEKLY_GOAL_KEY = 'tpdt_weekly_goal_v1';
+const WAGER_BEST_KEY = 'tpdt_wager_best_v1';
+const MYSTERY_BEST_KEY = 'tpdt_mystery_best_v1';
+const PINNED_MODES_KEY = 'tpdt_pinned_modes_v1';
+const CHRONOLOGY_BEST_KEY = 'tpdt_chronology_best_v1';
+const CONNECTIONS_WINS_KEY = 'tpdt_connections_wins_v1';
+const TRIATHLON_RECORD_KEY = 'tpdt_triathlon_record_v1';
 
 export interface AppSettings {
   soundEnabled: boolean;
   musicEnabled: boolean;
+  sfxVolume: number;
+  musicVolume: number;
   hapticsEnabled: boolean;
   voiceEnabled: boolean;
   voiceRate: number;
+  mcPersona: McPersona;
   liteMode: boolean;
   largeText: boolean;
+  colorblindMode: boolean;
   lang: Language;
 }
 
@@ -75,6 +96,8 @@ export function createDefaultProfile(lang: Language = 'vi'): UserProfileData {
     tournamentCups: 0,
     endlessBestStreak: 0,
     summitBestScore: 0,
+    jeopardyBestScore: 0,
+    worldTourStars: 0,
     battleCry: '',
   };
 }
@@ -116,6 +139,8 @@ export function loadLocalProfile(): UserProfileData {
       tournamentCups: typeof parsed.tournamentCups === 'number' ? parsed.tournamentCups : 0,
       endlessBestStreak: typeof parsed.endlessBestStreak === 'number' ? parsed.endlessBestStreak : 0,
       summitBestScore: typeof parsed.summitBestScore === 'number' ? parsed.summitBestScore : 0,
+      jeopardyBestScore: typeof parsed.jeopardyBestScore === 'number' ? parsed.jeopardyBestScore : 0,
+      worldTourStars: typeof parsed.worldTourStars === 'number' ? parsed.worldTourStars : 0,
       battleCry: typeof parsed.battleCry === 'string' ? parsed.battleCry.slice(0, 60) : '',
     };
   } catch {
@@ -132,42 +157,52 @@ export function saveLocalProfile(profile: UserProfileData): void {
 }
 
 export function loadAppSettings(): AppSettings {
+  const defaults: AppSettings = {
+    soundEnabled: true,
+    musicEnabled: false,
+    sfxVolume: 0.85,
+    musicVolume: 0.7,
+    hapticsEnabled: true,
+    voiceEnabled: false,
+    voiceRate: 1.05,
+    mcPersona: 'formal',
+    liteMode: false,
+    largeText: false,
+    colorblindMode: false,
+    lang: 'vi',
+  };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) {
-      return {
-        soundEnabled: true,
-        musicEnabled: false,
-        hapticsEnabled: true,
-        voiceEnabled: false,
-        voiceRate: 1.05,
-        liteMode: false,
-        largeText: false,
-        lang: 'vi',
-      };
-    }
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const mcPersona: McPersona =
+      parsed.mcPersona === 'playful' || parsed.mcPersona === 'dramatic'
+        ? parsed.mcPersona
+        : 'formal';
+    const sfxVolume =
+      typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)
+        ? Math.max(0, Math.min(1, parsed.sfxVolume))
+        : defaults.sfxVolume;
+    const musicVolume =
+      typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
+        ? Math.max(0, Math.min(1, parsed.musicVolume))
+        : defaults.musicVolume;
     return {
-      soundEnabled: parsed.soundEnabled ?? true,
-      musicEnabled: parsed.musicEnabled ?? false,
-      hapticsEnabled: parsed.hapticsEnabled ?? true,
-      voiceEnabled: parsed.voiceEnabled ?? false,
-      voiceRate: typeof parsed.voiceRate === 'number' ? parsed.voiceRate : 1.05,
-      liteMode: parsed.liteMode ?? false,
-      largeText: parsed.largeText ?? false,
+      soundEnabled: parsed.soundEnabled ?? defaults.soundEnabled,
+      musicEnabled: parsed.musicEnabled ?? defaults.musicEnabled,
+      sfxVolume,
+      musicVolume,
+      hapticsEnabled: parsed.hapticsEnabled ?? defaults.hapticsEnabled,
+      voiceEnabled: parsed.voiceEnabled ?? defaults.voiceEnabled,
+      voiceRate: typeof parsed.voiceRate === 'number' ? parsed.voiceRate : defaults.voiceRate,
+      mcPersona,
+      liteMode: parsed.liteMode ?? defaults.liteMode,
+      largeText: parsed.largeText ?? defaults.largeText,
+      colorblindMode: parsed.colorblindMode ?? defaults.colorblindMode,
       lang: parsed.lang === 'en' || parsed.lang === 'ja' || parsed.lang === 'es' ? parsed.lang : 'vi',
     };
   } catch {
-    return {
-      soundEnabled: true,
-      musicEnabled: false,
-      hapticsEnabled: true,
-      voiceEnabled: false,
-      voiceRate: 1.05,
-      liteMode: false,
-      largeText: false,
-      lang: 'vi',
-    };
+    return defaults;
   }
 }
 
@@ -249,6 +284,154 @@ export function recordMatchHistory(entry: Omit<MatchHistoryRecord, 'id' | 'playe
     // Ignore
   }
   return next;
+}
+
+// --- Daily Studio Wheel, Visual Blitz, Streak Freeze, Weekly Goal & Wave 9 Bests ---
+
+export function loadLastWheelSpinDate(): string {
+  try {
+    return localStorage.getItem(WHEEL_SPIN_DATE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveLastWheelSpinDate(dateKey: string): void {
+  try {
+    localStorage.setItem(WHEEL_SPIN_DATE_KEY, dateKey);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadVisualBlitzBestScore(): number {
+  try {
+    const raw = Number(localStorage.getItem(VISUAL_BLITZ_BEST_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveVisualBlitzBestScore(score: number): number {
+  const prev = loadVisualBlitzBestScore();
+  const best = Math.max(prev, Math.round(score));
+  try {
+    localStorage.setItem(VISUAL_BLITZ_BEST_KEY, String(best));
+  } catch {
+    // Ignore
+  }
+  return best;
+}
+
+export function loadStreakFreezeCount(): number {
+  try {
+    const raw = Number(localStorage.getItem(STREAK_FREEZE_KEY));
+    return Number.isFinite(raw) && raw >= 0 ? Math.min(10, Math.floor(raw)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveStreakFreezeCount(count: number): number {
+  const safe = Math.max(0, Math.min(10, Math.floor(count)));
+  try {
+    localStorage.setItem(STREAK_FREEZE_KEY, String(safe));
+  } catch {
+    // Ignore
+  }
+  return safe;
+}
+
+export function loadWeeklyGoalState(): WeeklyGoalState {
+  const weekKey = getCurrentWeekKey();
+  try {
+    const raw = localStorage.getItem(WEEKLY_GOAL_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as WeeklyGoalState;
+      if (parsed && parsed.weekKey === weekKey) {
+        return {
+          weekKey,
+          answeredCount: Math.max(0, Math.floor(Number(parsed.answeredCount) || 0)),
+          claimedTiers: Array.isArray(parsed.claimedTiers) ? parsed.claimedTiers : [],
+        };
+      }
+    }
+  } catch {
+    // Ignore
+  }
+  return { weekKey, answeredCount: 0, claimedTiers: [] };
+}
+
+export function addWeeklyGoalProgress(delta = 1): WeeklyGoalState {
+  const cur = loadWeeklyGoalState();
+  const next: WeeklyGoalState = {
+    ...cur,
+    answeredCount: cur.answeredCount + Math.max(0, Math.floor(delta)),
+  };
+  try {
+    localStorage.setItem(WEEKLY_GOAL_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
+
+export function claimWeeklyGoalTier(tierTarget: number): WeeklyGoalState {
+  const cur = loadWeeklyGoalState();
+  if (cur.claimedTiers.includes(tierTarget) || cur.answeredCount < tierTarget) {
+    return cur;
+  }
+  const next: WeeklyGoalState = {
+    ...cur,
+    claimedTiers: [...cur.claimedTiers, tierTarget],
+  };
+  try {
+    localStorage.setItem(WEEKLY_GOAL_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
+
+export function loadWagerBestChips(): number {
+  try {
+    const raw = Number(localStorage.getItem(WAGER_BEST_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveWagerBestChips(chips: number): number {
+  const prev = loadWagerBestChips();
+  const best = Math.max(prev, Math.round(chips));
+  try {
+    localStorage.setItem(WAGER_BEST_KEY, String(best));
+  } catch {
+    // Ignore
+  }
+  return best;
+}
+
+export function loadMysteryBestScore(): number {
+  try {
+    const raw = Number(localStorage.getItem(MYSTERY_BEST_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveMysteryBestScore(score: number): number {
+  const prev = loadMysteryBestScore();
+  const best = Math.max(prev, Math.round(score));
+  try {
+    localStorage.setItem(MYSTERY_BEST_KEY, String(best));
+  } catch {
+    // Ignore
+  }
+  return best;
 }
 
 export function markPendingCloudSync(pending: boolean): void {
@@ -432,3 +615,282 @@ export function recordCategoryOutcome(
   }
   return next;
 }
+
+// --- World Tour Campaign Stage Stars ---
+
+export function loadWorldTourStarsMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(WORLD_TOUR_STARS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && v >= 0 && v <= 3) {
+        clean[k] = Math.round(v);
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function saveWorldTourStageStars(
+  stageId: string,
+  stars: number
+): Record<string, number> {
+  const prev = loadWorldTourStarsMap();
+  const clamped = Math.max(0, Math.min(3, Math.round(stars)));
+  const next = { ...prev, [stageId]: Math.max(prev[stageId] ?? 0, clamped) };
+  try {
+    localStorage.setItem(WORLD_TOUR_STARS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
+
+// --- True Spaced Repetition (SRS 1 / 3 / 7 / 14 days) ---
+
+export function loadSrsMap(): Record<string, SrsCardState> {
+  try {
+    const raw = localStorage.getItem(SRS_CARDS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, SrsCardState>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function recordSrsReview(
+  questionId: string,
+  rating: 'hard' | 'good' | 'easy'
+): Record<string, SrsCardState> {
+  const prev = loadSrsMap();
+  const existing = prev[questionId];
+  const prevInterval = existing?.intervalDays ?? 0;
+
+  let intervalDays = 1;
+  if (rating === 'hard') {
+    intervalDays = 1;
+  } else if (rating === 'good') {
+    intervalDays = prevInterval >= 3 ? 7 : 3;
+  } else {
+    intervalDays = prevInterval >= 7 ? 14 : 7;
+  }
+
+  const nextState: SrsCardState = {
+    intervalDays,
+    reviewCount: (existing?.reviewCount ?? 0) + 1,
+    nextReviewAt: Date.now() + intervalDays * 24 * 60 * 60 * 1000,
+  };
+
+  const next = { ...prev, [questionId]: nextState };
+  try {
+    localStorage.setItem(SRS_CARDS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
+
+// --- Wave 10: Pinned Modes, Chronology, Connections, Daily Triathlon & JSON Backup ---
+
+export function loadPinnedModes(): string[] {
+  try {
+    const raw = localStorage.getItem(PINNED_MODES_KEY);
+    if (!raw) return ['solo', 'triathlon', 'connections', 'chronology'];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return ['solo', 'triathlon', 'connections', 'chronology'];
+    return parsed.filter((x): x is string => typeof x === 'string' && x.length <= 32).slice(0, 4);
+  } catch {
+    return ['solo', 'triathlon', 'connections', 'chronology'];
+  }
+}
+
+export function savePinnedModes(modeIds: string[]): string[] {
+  const unique = Array.from(new Set(modeIds.filter((x) => typeof x === 'string' && x.length <= 32))).slice(0, 4);
+  try {
+    localStorage.setItem(PINNED_MODES_KEY, JSON.stringify(unique));
+  } catch {
+    // Ignore
+  }
+  return unique;
+}
+
+export function loadChronologyBestScore(): number {
+  try {
+    const raw = Number(localStorage.getItem(CHRONOLOGY_BEST_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveChronologyBestScore(score: number): number {
+  const best = Math.max(loadChronologyBestScore(), Math.round(score));
+  try {
+    localStorage.setItem(CHRONOLOGY_BEST_KEY, String(best));
+  } catch {
+    // Ignore
+  }
+  return best;
+}
+
+export function loadConnectionsWins(): number {
+  try {
+    const raw = Number(localStorage.getItem(CONNECTIONS_WINS_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function incrementConnectionsWins(): number {
+  const next = loadConnectionsWins() + 1;
+  try {
+    localStorage.setItem(CONNECTIONS_WINS_KEY, String(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
+
+const MEDAL_RANK: Record<DailyTriathlonMedal, number> = {
+  none: 0,
+  bronze: 1,
+  silver: 2,
+  gold: 3,
+  diamond: 4,
+};
+
+export function loadDailyTriathlonRecord(): DailyTriathlonRecord {
+  const today = getTodayUtcDateKey();
+  try {
+    const raw = localStorage.getItem(TRIATHLON_RECORD_KEY);
+    if (!raw) return { dateKey: today, medal: 'none', score: 0 };
+    const parsed = JSON.parse(raw) as Partial<DailyTriathlonRecord>;
+    if (parsed.dateKey !== today) {
+      return { dateKey: today, medal: 'none', score: 0 };
+    }
+    const medal: DailyTriathlonMedal =
+      parsed.medal === 'bronze' ||
+      parsed.medal === 'silver' ||
+      parsed.medal === 'gold' ||
+      parsed.medal === 'diamond'
+        ? parsed.medal
+        : 'none';
+    return {
+      dateKey: today,
+      medal,
+      score: typeof parsed.score === 'number' && Number.isFinite(parsed.score) ? Math.round(parsed.score) : 0,
+    };
+  } catch {
+    return { dateKey: today, medal: 'none', score: 0 };
+  }
+}
+
+export function saveDailyTriathlonRecord(
+  medal: DailyTriathlonMedal,
+  score: number
+): DailyTriathlonRecord {
+  const today = getTodayUtcDateKey();
+  const prev = loadDailyTriathlonRecord();
+  const bestMedal = MEDAL_RANK[medal] >= MEDAL_RANK[prev.medal] ? medal : prev.medal;
+  const bestScore = Math.max(prev.score, Math.round(score));
+  const next: DailyTriathlonRecord = { dateKey: today, medal: bestMedal, score: bestScore };
+  try {
+    localStorage.setItem(TRIATHLON_RECORD_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
+
+const BACKUP_ALLOWED_KEYS = [
+  PROFILE_KEY,
+  PACKS_KEY,
+  SETTINGS_KEY,
+  WRONG_ANSWERS_KEY,
+  CATEGORY_STATS_KEY,
+  DAILY_QUESTS_KEY,
+  MATCH_HISTORY_KEY,
+  WORLD_TOUR_STARS_KEY,
+  SRS_CARDS_KEY,
+  WHEEL_SPIN_DATE_KEY,
+  VISUAL_BLITZ_BEST_KEY,
+  STREAK_FREEZE_KEY,
+  WEEKLY_GOAL_KEY,
+  WAGER_BEST_KEY,
+  MYSTERY_BEST_KEY,
+  PINNED_MODES_KEY,
+  CHRONOLOGY_BEST_KEY,
+  CONNECTIONS_WINS_KEY,
+  TRIATHLON_RECORD_KEY,
+] as const;
+
+export interface BackupImportResult {
+  ok: boolean;
+  restoredKeys: number;
+  error?: string;
+}
+
+export function exportFullBackupJson(): string {
+  const data: Record<string, unknown> = {};
+  for (const key of BACKUP_ALLOWED_KEYS) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null) {
+        try {
+          data[key] = JSON.parse(raw);
+        } catch {
+          data[key] = raw;
+        }
+      }
+    } catch {
+      // Ignore inaccessible storage key
+    }
+  }
+  return JSON.stringify(
+    {
+      app: 'trieu-phu-dau-tri',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data,
+    },
+    null,
+    2
+  );
+}
+
+export function importFullBackupJson(rawJson: string): BackupImportResult {
+  if (!rawJson || rawJson.length > 5_000_000) {
+    return { ok: false, restoredKeys: 0, error: 'File size invalid or empty.' };
+  }
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      app?: unknown;
+      version?: unknown;
+      data?: Record<string, unknown>;
+    };
+    if (parsed.app !== 'trieu-phu-dau-tri' || !parsed.data || typeof parsed.data !== 'object') {
+      return { ok: false, restoredKeys: 0, error: 'Invalid backup signature.' };
+    }
+    const allowedSet = new Set<string>(BACKUP_ALLOWED_KEYS);
+    let restoredKeys = 0;
+    for (const [key, value] of Object.entries(parsed.data)) {
+      if (!allowedSet.has(key) || value === undefined || value === null) continue;
+      const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+      localStorage.setItem(key, serialized);
+      restoredKeys += 1;
+    }
+    if (restoredKeys === 0) {
+      return { ok: false, restoredKeys: 0, error: 'Backup contained no valid data.' };
+    }
+    return { ok: true, restoredKeys };
+  } catch {
+    return { ok: false, restoredKeys: 0, error: 'Malformed JSON file.' };
+  }
+}
+

@@ -34,6 +34,14 @@ export type LandmarkVisualId =
   | 'colosseum'
   | 'onepillar';
 
+export type ConstellationId =
+  | 'orion'
+  | 'ursa_major'
+  | 'cassiopeia'
+  | 'scorpius'
+  | 'crux'
+  | 'cygnus';
+
 export type VisualSpec =
   | { kind: 'flag'; code: string }
   | { kind: 'geometry'; shape: 'pythagoras' | 'circle_pi' | 'hexagon' | 'cube_net' | 'golden_rect' | 'equilateral' | 'parallelogram' | 'cylinder' }
@@ -41,7 +49,22 @@ export type VisualSpec =
   | { kind: 'orbit'; highlightIndex: number }
   | { kind: 'element'; atomicNumber: number; symbol: string; mass: string; group: string }
   | { kind: 'landmark'; landmark: LandmarkVisualId }
-  | { kind: 'audio'; preset: AudioTriviaPreset; label: string };
+  | { kind: 'audio'; preset: AudioTriviaPreset; label: string }
+  | { kind: 'timeline'; title: string; events: { year: string; label: string; highlight?: boolean }[] }
+  | { kind: 'constellation'; constellation: ConstellationId }
+  | { kind: 'world_pin'; lat: number; lon: number; regionHint?: string }
+  | { kind: 'spectrum'; title: string; bars: number[]; frequencyLabel?: string };
+
+export type McPersona = 'formal' | 'playful' | 'dramatic';
+
+export interface PhoneExpertResponse {
+  expertName: string;
+  expertRole: string;
+  dialogue: string;
+  recommendedIndex: number;
+  confidence: number;
+  audioBase64?: string;
+}
 
 export interface Question {
   id: string;
@@ -197,6 +220,8 @@ export interface UserProfileData extends PlayerInventory {
   tournamentCups: number;
   endlessBestStreak: number;
   summitBestScore: number;
+  jeopardyBestScore: number;
+  worldTourStars: number;
   battleCry: string;
 }
 
@@ -219,6 +244,8 @@ export interface LeaderboardEntryData {
   tournamentCups: number;
   endlessBestStreak: number;
   summitBestScore: number;
+  jeopardyBestScore: number;
+  worldTourStars: number;
   battleCry: string;
 }
 
@@ -420,7 +447,18 @@ export type MatchHistoryMode =
   | 'endless'
   | 'team'
   | 'summit'
-  | 'host';
+  | 'host'
+  | 'jeopardy'
+  | 'worldtour'
+  | 'visualblitz'
+  | 'buzzer'
+  | 'crownwheel'
+  | 'exam'
+  | 'mystery'
+  | 'wager'
+  | 'chronology'
+  | 'connections'
+  | 'triathlon';
 
 export interface MatchHistoryRecord {
   id: string;
@@ -501,3 +539,74 @@ export interface StudyCoachResponse {
   }[];
   practicePack: QuestionPackFull;
 }
+
+export interface SrsCardState {
+  nextReviewAt: number;
+  intervalDays: number;
+  reviewCount: number;
+}
+
+export interface WorldTourStageDef {
+  id: string;
+  stageNumber: number;
+  mapX: number;
+  mapY: number;
+  city: Record<Language, string>;
+  region: Record<Language, string>;
+  modifierTitle: Record<Language, string>;
+  modifierDesc: Record<Language, string>;
+  categories: QuestionCategory[];
+  timePerQuestion: number;
+  difficultyBias: DifficultyTier;
+  noHints?: boolean;
+  visualFocus?: boolean;
+  goldReward: number;
+  xpReward: number;
+}
+
+export interface WeeklyGoalState {
+  weekKey: string;
+  answeredCount: number;
+  claimedTiers: number[];
+}
+
+export type DailyTriathlonMedal = 'none' | 'bronze' | 'silver' | 'gold' | 'diamond';
+
+export interface DailyTriathlonRecord {
+  dateKey: string;
+  medal: DailyTriathlonMedal;
+  score: number;
+}
+
+export interface ChronologyItem {
+  id: string;
+  label: Record<Language, string>;
+  valueLabel: Record<Language, string>;
+  rank: number; // 1 = earliest/smallest .. 4 = latest/largest
+}
+
+export interface ChronologyRound {
+  id: string;
+  category: QuestionCategory;
+  title: Record<Language, string>;
+  directionLabel: Record<Language, string>;
+  explanation: Record<Language, string>;
+  items: [ChronologyItem, ChronologyItem, ChronologyItem, ChronologyItem];
+}
+
+export type ConnectionsTier = 'easy' | 'medium' | 'hard' | 'expert';
+
+export interface ConnectionsGroup {
+  id: string;
+  tier: ConnectionsTier;
+  title: Record<Language, string>;
+  explanation: Record<Language, string>;
+  items: [Record<Language, string>, Record<Language, string>, Record<Language, string>, Record<Language, string>];
+}
+
+export interface ConnectionsBoard {
+  id: string;
+  title: Record<Language, string>;
+  groups: [ConnectionsGroup, ConnectionsGroup, ConnectionsGroup, ConnectionsGroup];
+}
+

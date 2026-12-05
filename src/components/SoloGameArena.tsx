@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AudioLines,
   Check,
   Clock,
   Lightbulb,
@@ -21,6 +22,8 @@ import {
   Ghost,
   Link2,
   Copy,
+  Volume2,
+  Download,
 } from 'lucide-react';
 import { AiExplainCard } from './AiExplainCard.tsx';
 import { QuestionVisual } from './QuestionVisual.tsx';
@@ -29,12 +32,19 @@ import { TRANSLATIONS } from '../data/i18n.ts';
 import { loadRecentQuestionIds, recordSeenQuestionIds } from '../lib/offlineStorage.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import { voiceNarrator } from '../lib/voiceNarrator.ts';
+import {
+  VoiceCommandController,
+  isVoiceCommandSupported,
+  type VoiceCommand,
+} from '../lib/voiceCommandEngine.ts';
+import { downloadOrShareWinnerCard } from '../lib/winnerCardGenerator.ts';
 import type {
   GhostChallengeRun,
   GhostStepRecord,
   ItemType,
   Language,
   LifelineType,
+  PhoneExpertResponse,
   PlayerInventory,
   Question,
   QuestionCategory,
@@ -141,7 +151,25 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
 
   // Modals / overlays
   const [audiencePoll, setAudiencePoll] = useState<number[] | null>(null);
-  const [phoneModal, setPhoneModal] = useState<{ dialing: boolean; message: string } | null>(null);
+  const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
+  const [handsFreeListening, setHandsFreeListening] = useState(false);
+  const [handsFreeTranscript, setHandsFreeTranscript] = useState('');
+  const [handsFreeFeedback, setHandsFreeFeedback] = useState<string | null>(null);
+  const [handsFreeError, setHandsFreeError] = useState<string | null>(null);
+  const [pendingVoiceConfirm, setPendingVoiceConfirm] = useState(false);
+  const voiceCmdCtrlRef = useRef<VoiceCommandController | null>(null);
+  const voiceActionsRef = useRef<((cmd: VoiceCommand, raw: string) => void) | null>(null);
+  const voiceCmdSupported = useMemo(() => isVoiceCommandSupported(), []);
+  const [phoneModal, setPhoneModal] = useState<{
+    dialing: boolean;
+    expertName: string;
+    expertRole: string;
+    message: string;
+    confidence: number;
+    recommendedIndex: number;
+    audioBase64?: string;
+    isAiLive?: boolean;
+  } | null>(null);
   const [showMobileLadder, setShowMobileLadder] = useState(false);
 
   // Ghost Challenge tracking & link creation
@@ -287,9 +315,58 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
     return () => {
       voiceNarrator.stop();
       soundEngine.stopTensionMusic();
+      voiceCmdCtrlRef.current?.stop();
       if (lockTimeoutRef.current) clearTimeout(lockTimeoutRef.current);
     };
   }, []);
+
+  // Auto-confirm when a spoken command says "Chốt A" / "Final answer B"
+  useEffect(() => {
+    if (pendingVoiceConfirm && phase === 'ANSWERING' && selectedOption !== null) {
+      setPendingVoiceConfirm(false);
+      handleConfirmAnswer();
+    }
+  }, [pendingVoiceConfirm, phase, selectedOption]);
+
+  // Start / stop browser speech recognition for Hands-Free Hot Seat mode
+  useEffect(() => {
+    if (!handsFreeEnabled) {
+      voiceCmdCtrlRef.current?.stop();
+      setHandsFreeListening(false);
+      setHandsFreeTranscript('');
+      return;
+    }
+    if (!voiceCmdCtrlRef.current) {
+      voiceCmdCtrlRef.current = new VoiceCommandController();
+    }
+    setHandsFreeError(null);
+    voiceCmdCtrlRef.current.start({
+      lang,
+      onTranscript: (text) => setHandsFreeTranscript(text),
+      onCommand: (cmd, raw) => voiceActionsRef.current?.(cmd, raw),
+      onStatusChange: (listening, err) => {
+        setHandsFreeListening(listening);
+        if (err === 'permission') {
+          setHandsFreeError(
+            lang === 'vi'
+              ? 'Trình duyệt chưa cấp quyền micro. Hãy cho phép micro rồi bật lại.'
+              : 'Microphone permission denied. Please allow mic access and retry.'
+          );
+          setHandsFreeEnabled(false);
+        } else if (err === 'unsupported') {
+          setHandsFreeError(
+            lang === 'vi'
+              ? 'Trình duyệt này chưa hỗ trợ nhận diện giọng nói (Web Speech API).'
+              : 'Speech recognition is not supported in this browser.'
+          );
+          setHandsFreeEnabled(false);
+        }
+      },
+    });
+    return () => {
+      voiceCmdCtrlRef.current?.stop();
+    };
+  }, [handsFreeEnabled, lang]);
 
   const handleSelectOption = (idx: number) => {
     if (phase !== 'ANSWERING' || eliminatedOptions.includes(idx)) return;
@@ -332,6 +409,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
 
         if (currentIndex === totalQuestions - 1) {
           soundEngine.playVictory();
+          if (voiceEnabled) voiceNarrator.speakOutcome(true, lang);
           finishMatch('victory', totalQuestions, fastBonus, nextMaxStreak, nextSpeedCount);
         } else {
           if (currentLevelInfo.safeMilestone) {
@@ -339,6 +417,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
           } else {
             soundEngine.playCorrect();
           }
+          if (voiceEnabled) voiceNarrator.speakOutcome(true, lang);
           setPhase('REVEALED');
         }
       } else if (shieldActive) {
@@ -357,6 +436,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
         setStreak(0);
         setLastSpeedBonus(false);
         soundEngine.playWrong();
+        if (voiceEnabled) voiceNarrator.speakOutcome(false, lang);
         setPhase('REVEALED');
       }
     }, 750);
@@ -508,23 +588,83 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
 
   const triggerPhoneFriend = () => {
     if (usedLifelines.phoneFriend || phase !== 'ANSWERING' || !currentQuestion) return;
+    voiceNarrator.unlockSpeaker();
+    voiceNarrator.stop();
     soundEngine.playPhoneRing();
     setUsedLifelines((prev) => ({ ...prev, phoneFriend: true }));
-    setPhoneModal({ dialing: true, message: t.advisorCalling });
 
     const letter = OPTION_LETTERS[currentQuestion.correctIndex];
     const conf = currentQuestion.difficulty === 1 ? 94 : currentQuestion.difficulty === 2 ? 84 : 76;
-    const adviceByLang: Record<Language, string> = {
+    const fallbackByLang: Record<Language, string> = {
       vi: `"Chào bạn! Theo kiến thức của tôi, đáp án chính xác nhiều khả năng là ${letter}. Gợi ý nhỏ: ${currentQuestion.hint.vi} Tôi tự tin khoảng ${conf}%!"`,
       en: `"Hello! Based on my notes, I strongly lean toward option ${letter}. Quick clue: ${currentQuestion.hint.en} I am about ${conf}% confident!"`,
       ja: `「もしもし！私の知識では選択肢 ${letter} が正解だと思います。ヒント：${currentQuestion.hint.ja} 自信度は約${conf}%です！」`,
       es: `"¡Hola! Según mis datos, la respuesta más probable es la ${letter}. Pista clave: ${currentQuestion.hint.es} ¡Estoy un ${conf}% seguro!"`,
     };
 
-    setTimeout(() => {
+    setPhoneModal({
+      dialing: true,
+      expertName: t.advisorTitle,
+      expertRole: lang === 'vi' ? 'Đang kết nối đường dây nóng trường quay...' : 'Connecting live studio hotline...',
+      message: t.advisorCalling,
+      confidence: conf,
+      recommendedIndex: currentQuestion.correctIndex,
+    });
+
+    const applyOfflineFallback = () => {
       soundEngine.playLifeline();
-      setPhoneModal({ dialing: false, message: adviceByLang[lang] });
-    }, 950);
+      setPhoneModal({
+        dialing: false,
+        expertName: t.advisorTitle,
+        expertRole: lang === 'vi' ? 'Cố vấn trường quay (Ngoại tuyến)' : 'Studio Advisor (Offline)',
+        message: fallbackByLang[lang],
+        confidence: conf,
+        recommendedIndex: currentQuestion.correctIndex,
+        isAiLive: false,
+      });
+    };
+
+    if (!isOnline) {
+      setTimeout(applyOfflineFallback, 900);
+      return;
+    }
+
+    void (async () => {
+      try {
+        const res = await fetch('/api/ai/phone-expert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            questionText: currentQuestion.text[lang],
+            options: currentQuestion.options[lang],
+            correctIndex: currentQuestion.correctIndex,
+            category: currentQuestion.category,
+            difficulty: currentQuestion.difficulty,
+            eliminatedIndices: eliminatedOptions,
+            lang,
+          }),
+        });
+        if (!res.ok) throw new Error('Phone expert unavailable');
+        const data = (await res.json()) as { expert?: PhoneExpertResponse };
+        if (!data.expert) throw new Error('Invalid expert payload');
+        soundEngine.playLifeline();
+        setPhoneModal({
+          dialing: false,
+          expertName: data.expert.expertName,
+          expertRole: data.expert.expertRole,
+          message: data.expert.dialogue,
+          confidence: data.expert.confidence,
+          recommendedIndex: data.expert.recommendedIndex,
+          audioBase64: data.expert.audioBase64,
+          isAiLive: true,
+        });
+        if (data.expert.audioBase64) {
+          void voiceNarrator.playBase64Wav(data.expert.audioBase64);
+        }
+      } catch {
+        applyOfflineFallback();
+      }
+    })();
   };
 
   const triggerSwitchQuestion = () => {
@@ -594,6 +734,63 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+
+  // Keep latest handlers wired into Hands-Free Voice Command controller
+  voiceActionsRef.current = (cmd: VoiceCommand) => {
+    const flash = (label: string) => {
+      setHandsFreeFeedback(label);
+      setTimeout(() => {
+        setHandsFreeFeedback((prev) => (prev === label ? null : prev));
+      }, 2200);
+    };
+
+    if (cmd.type === 'answer' && phase === 'ANSWERING') {
+      if (eliminatedOptions.includes(cmd.index)) return;
+      handleSelectOption(cmd.index);
+      const letter = OPTION_LETTERS[cmd.index];
+      if (cmd.immediateConfirm) {
+        setPendingVoiceConfirm(true);
+        flash(lang === 'vi' ? `Đã chốt đáp án ${letter}` : `Locked in ${letter}`);
+      } else {
+        flash(lang === 'vi' ? `Đã chọn ${letter} — nói "Chốt" để xác nhận` : `Selected ${letter} — say "Confirm"`);
+      }
+      return;
+    }
+
+    if (cmd.type === 'confirm' && phase === 'ANSWERING' && selectedOption !== null) {
+      handleConfirmAnswer();
+      flash(lang === 'vi' ? 'Đã chốt đáp án!' : 'Final answer locked!');
+      return;
+    }
+
+    if (cmd.type === 'next' && phase === 'REVEALED') {
+      handleNextOrEnd();
+      flash(lang === 'vi' ? 'Chuyển câu tiếp theo' : 'Next question');
+      return;
+    }
+
+    if (cmd.type === 'walkaway' && phase === 'ANSWERING' && currentIndex > 0) {
+      handleWalkAway();
+      flash(lang === 'vi' ? 'Dừng cuộc chơi' : 'Walked away');
+      return;
+    }
+
+    if (cmd.type === 'lifeline' && phase === 'ANSWERING') {
+      if (cmd.lifeline === 'fiftyFifty' && !usedLifelines.fiftyFifty) {
+        trigger5050();
+        flash('50:50');
+      } else if (cmd.lifeline === 'phoneFriend' && !usedLifelines.phoneFriend) {
+        triggerPhoneFriend();
+        flash(t.lifelinePhone);
+      } else if (cmd.lifeline === 'askAudience' && !usedLifelines.askAudience) {
+        triggerAudience();
+        flash(t.lifelineAudience);
+      } else if (cmd.lifeline === 'switchQuestion' && !usedLifelines.switchQuestion) {
+        triggerSwitchQuestion();
+        flash(t.lifelineSwitch);
+      }
+    }
+  };
 
   if (!currentQuestion) return null;
 
@@ -702,6 +899,44 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
               <span className="hidden sm:inline">{voiceEnabled ? t.voiceOn : t.voiceOff}</span>
             </button>
 
+            {/* Hands-Free Voice Answer Control */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!voiceCmdSupported) {
+                  setHandsFreeError(
+                    lang === 'vi'
+                      ? 'Trình duyệt hiện tại không hỗ trợ nhận diện micro (hãy dùng Chrome/Edge/Safari mới nhất).'
+                      : 'Speech recognition is unavailable in this browser (try Chrome/Edge/Safari).'
+                  );
+                  return;
+                }
+                soundEngine.playClick();
+                setHandsFreeEnabled((prev) => !prev);
+              }}
+              className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                handsFreeEnabled
+                  ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-300'
+                  : 'border-white/10 bg-[#0E1A30] text-slate-300 hover:border-emerald-400/40 hover:text-white'
+              }`}
+              title={
+                lang === 'vi'
+                  ? 'Chế độ Rảnh Tay: đọc đáp án A/B/C/D, "Chốt", "50:50", "Gọi điện" bằng micro'
+                  : 'Hands-Free Mode: speak A/B/C/D, "Confirm", "50:50", or "Next" into mic'
+              }
+            >
+              <AudioLines className="w-4 h-4 shrink-0" />
+              <span className="hidden md:inline">
+                {lang === 'vi'
+                  ? handsFreeEnabled
+                    ? 'Mic Rảnh Tay: Bật'
+                    : 'Rảnh Tay (Mic)'
+                  : handsFreeEnabled
+                    ? 'Hands-Free: On'
+                    : 'Hands-Free'}
+              </span>
+            </button>
+
             {/* Mobile Prize Ladder trigger */}
             <button
               onClick={() => setShowMobileLadder(true)}
@@ -805,6 +1040,50 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
               </div>
             )}
 
+            {/* Hands-Free Live Mic Transcript & Error Banner */}
+            {(handsFreeEnabled || handsFreeError) && (
+              <div
+                className={`rounded-xl border px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  handsFreeError
+                    ? 'bg-rose-950/35 border-rose-500/40 text-rose-200'
+                    : 'bg-emerald-950/30 border-emerald-400/35 text-emerald-100'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <AudioLines className="w-4 h-4 text-emerald-300 shrink-0" />
+                  {handsFreeError ? (
+                    <span>{handsFreeError}</span>
+                  ) : handsFreeFeedback ? (
+                    <span className="font-semibold text-[#F2C964]">{handsFreeFeedback}</span>
+                  ) : handsFreeTranscript ? (
+                    <span className="truncate">
+                      {lang === 'vi' ? 'Nghe thấy: ' : 'Heard: '}
+                      <strong className="text-white">&ldquo;{handsFreeTranscript}&rdquo;</strong>
+                    </span>
+                  ) : (
+                    <span className="text-emerald-200/90">
+                      {lang === 'vi'
+                        ? handsFreeListening
+                          ? 'Đang nghe micro — nói "Chọn A/B/C/D", "Chốt A", "50:50", "Gọi điện", hoặc "Tiếp theo"'
+                          : 'Đang khởi động micro rảnh tay...'
+                        : handsFreeListening
+                          ? 'Listening — say "Option A/B/C/D", "Final answer B", "50 50", "Phone", or "Next"'
+                          : 'Starting hands-free microphone...'}
+                    </span>
+                  )}
+                </div>
+                {handsFreeError && (
+                  <button
+                    type="button"
+                    onClick={() => setHandsFreeError(null)}
+                    className="text-rose-200 hover:text-white font-semibold whitespace-nowrap"
+                  >
+                    {t.close}
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Question Stage Card */}
             <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-7">
               <h2 className="question-text-lg text-lg sm:text-2xl font-display font-bold text-white leading-snug">
@@ -883,6 +1162,12 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                         }`}
                       >
                         {OPTION_LETTERS[idx]}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="cb-shape-badge text-xs font-bold text-cyan-300 shrink-0"
+                      >
+                        {(['●', '▲', '■', '◆'] as const)[idx]}
                       </span>
                       <span className="option-text-lg text-sm sm:text-base font-medium leading-snug">
                         {opt}
@@ -1131,32 +1416,67 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
         </div>
       )}
 
-      {/* Phone a Friend Modal */}
+      {/* Phone a Friend Live Spoken Expert Modal */}
       {phoneModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#0E1A30] border border-white/15 p-6 space-y-5">
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#132340] border border-[#E5B84B]/40 shrink-0">
-                <img
-                  src={ASSETS.advisorPortrait}
-                  alt={t.advisorTitle}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0E1A30] border border-[#E5B84B]/40 p-6 space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#132340] border border-[#E5B84B]/40 shrink-0">
+                  <img
+                    src={ASSETS.advisorPortrait}
+                    alt={phoneModal.expertName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-display font-bold text-base text-white truncate">
+                    {phoneModal.expertName}
+                  </h3>
+                  <p className="text-xs text-slate-400 truncate">{phoneModal.expertRole}</p>
+                  <p className="text-xs font-mono-num text-[#F2C964] mt-0.5">
+                    {phoneModal.dialing
+                      ? t.advisorCalling
+                      : `${lang === 'vi' ? 'Gợi ý' : 'Pick'}: ${OPTION_LETTERS[phoneModal.recommendedIndex] ?? 'A'} · ${phoneModal.confidence}%`}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-display font-bold text-base text-white">{t.advisorTitle}</h3>
-                <p className="text-xs text-[#F2C964] mt-0.5">
-                  {phoneModal.dialing ? t.advisorCalling : '00:18'}
-                </p>
-              </div>
+              {!phoneModal.dialing && phoneModal.audioBase64 && (
+                <button
+                  onClick={() => void voiceNarrator.playBase64Wav(phoneModal.audioBase64!)}
+                  className="min-h-[42px] min-w-[42px] rounded-xl bg-[#E5B84B]/20 border border-[#E5B84B]/50 text-[#F2C964] hover:bg-[#E5B84B]/30 flex items-center justify-center shrink-0"
+                  title={lang === 'vi' ? 'Phát lại loa ngoài' : 'Replay on speaker'}
+                >
+                  <Volume2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
+
+            {!phoneModal.dialing && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>{lang === 'vi' ? 'Độ tự tin của chuyên gia' : 'Expert Confidence'}</span>
+                  <span className="font-mono-num font-bold text-emerald-300">{phoneModal.confidence}%</span>
+                </div>
+                <div className="h-2 rounded-full bg-[#060D1C] overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400 rounded-full"
+                    style={{ width: `${phoneModal.confidence}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             <p className="text-sm text-slate-200 leading-relaxed bg-[#060D1C] rounded-xl p-4 border border-white/10">
               {phoneModal.message}
             </p>
             {!phoneModal.dialing && (
               <button
-                onClick={() => setPhoneModal(null)}
+                onClick={() => {
+                  voiceNarrator.stop();
+                  setPhoneModal(null);
+                }}
                 className="w-full min-h-[44px] rounded-xl bg-[#E5B84B] text-[#060D1C] font-semibold text-sm hover:bg-[#F2C964]"
               >
                 {t.close}
@@ -1323,6 +1643,80 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                 )}
               </div>
             )}
+
+            {/* Shareable Winner Card PNG Export */}
+            <button
+              onClick={() =>
+                void downloadOrShareWinnerCard(
+                  {
+                    lang,
+                    playerName,
+                    clanTag: playerClanTag,
+                    modeTitle: mode === 'daily' ? t.dailyModeTag : t.brandName,
+                    headline:
+                      endReason === 'victory'
+                        ? t.victoryTitle
+                        : endReason === 'walkaway'
+                          ? t.walkAwayTitle
+                          : t.gameOverTitle,
+                    scoreValue: formatCurrency(finalSummary.prize, lang),
+                    stats: [
+                      { label: t.highestReached, value: `${finalSummary.level}/${totalQuestions}` },
+                      { label: t.goldEarned, value: `+${finalSummary.gold}G` },
+                      { label: t.streakLabel, value: `×${maxStreak}` },
+                    ],
+                  },
+                  'trieu-phu-solo'
+                )
+              }
+              className="w-full min-h-[42px] px-4 rounded-xl border border-[#E5B84B]/45 bg-[#E5B84B]/12 text-[#F2C964] hover:bg-[#E5B84B]/22 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              {lang === 'vi'
+                ? 'Tải / Chia sẻ Ảnh Chiến Tích PNG'
+                : lang === 'ja'
+                  ? '戦績ポスターPNGを保存・共有'
+                  : lang === 'es'
+                    ? 'Descargar / Compartir Póster PNG'
+                    : 'Download / Share Winner Card PNG'}
+            </button>
+
+            {/* Shareable Winner Card PNG Export */}
+            <button
+              onClick={() =>
+                void downloadOrShareWinnerCard(
+                  {
+                    lang,
+                    playerName,
+                    clanTag: playerClanTag,
+                    modeTitle: mode === 'daily' ? t.dailyModeTag : t.brandName,
+                    headline:
+                      endReason === 'victory'
+                        ? t.victoryTitle
+                        : endReason === 'walkaway'
+                          ? t.walkAwayTitle
+                          : t.gameOverTitle,
+                    scoreValue: formatCurrency(finalSummary.prize, lang),
+                    stats: [
+                      { label: t.highestReached, value: `${finalSummary.level}/${totalQuestions}` },
+                      { label: t.goldEarned, value: `+${finalSummary.gold}G` },
+                      { label: t.streakLabel, value: `×${maxStreak}` },
+                    ],
+                  },
+                  'trieu-phu-solo'
+                )
+              }
+              className="w-full min-h-[42px] px-4 rounded-xl border border-[#E5B84B]/45 bg-[#E5B84B]/12 text-[#F2C964] hover:bg-[#E5B84B]/22 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              {lang === 'vi'
+                ? 'Tải / Chia sẻ Ảnh Chiến Tích PNG'
+                : lang === 'ja'
+                  ? '戦績ポスターPNGを保存・共有'
+                  : lang === 'es'
+                    ? 'Descargar / Compartir Póster PNG'
+                    : 'Download / Share Winner Card PNG'}
+            </button>
 
             <div className="flex flex-col sm:flex-row gap-3">
               <button

@@ -2,6 +2,8 @@ class StudioSoundEngine {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private musicEnabled = false;
+  private sfxVolume = 0.85;
+  private musicVolume = 0.7;
   private hapticsEnabled = true;
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private activeTier: 1 | 2 | 3 | null = null;
@@ -27,6 +29,22 @@ class StudioSoundEngine {
 
   public isMusicEnabled(): boolean {
     return this.musicEnabled;
+  }
+
+  public setSfxVolume(val: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, Number.isFinite(val) ? val : 0.85));
+  }
+
+  public getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  public setMusicVolume(val: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, Number.isFinite(val) ? val : 0.7));
+  }
+
+  public getMusicVolume(): number {
+    return this.musicVolume;
   }
 
   public setHapticsEnabled(val: boolean): void {
@@ -71,14 +89,15 @@ class StudioSoundEngine {
     delay = 0
   ): void {
     const ctx = this.getContext();
-    if (!ctx) return;
+    const scaledVol = volume * this.sfxVolume;
+    if (!ctx || scaledVol <= 0.0002) return;
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(scaledVol, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -88,7 +107,8 @@ class StudioSoundEngine {
 
   private ambientPulse(freq: number, duration: number, volume: number): void {
     const ctx = this.getContext();
-    if (!ctx || !this.musicEnabled) return;
+    const scaledVol = volume * this.musicVolume;
+    if (!ctx || !this.musicEnabled || scaledVol <= 0.0002) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
@@ -98,7 +118,7 @@ class StudioSoundEngine {
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(420, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(volume, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(scaledVol, now + 0.05);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(filter);
     filter.connect(gain);
@@ -159,6 +179,11 @@ class StudioSoundEngine {
   public playClick(): void {
     this.tone(540, 0.07, 'triangle', 0.06);
     this.vibrate(10);
+  }
+
+  public playSelect(): void {
+    this.tone(680, 0.075, 'sine', 0.065);
+    this.vibrate(12);
   }
 
   public playLockIn(): void {
@@ -222,6 +247,18 @@ class StudioSoundEngine {
     this.vibrate([30, 50, 30]);
   }
 
+  public playWheelTick(): void {
+    this.tone(1180, 0.035, 'triangle', 0.055);
+  }
+
+  public playBuzzer(playerIndex = 0): void {
+    const pitches = [392.0, 493.88, 587.33, 659.25];
+    const base = pitches[playerIndex % pitches.length];
+    this.tone(base, 0.12, 'sawtooth', 0.08, 0);
+    this.tone(base * 1.5, 0.2, 'triangle', 0.09, 0.06);
+    this.vibrate([25, 20, 35]);
+  }
+
   public playItemUse(): void {
     this.tone(587.33, 0.12, 'triangle', 0.08, 0);
     this.tone(880, 0.14, 'sine', 0.08, 0.07);
@@ -239,7 +276,8 @@ class StudioSoundEngine {
 
   private pianoNote(freq: number, duration: number, delay: number, volume = 0.095): void {
     const ctx = this.getContext();
-    if (!ctx) return;
+    const scaledVol = volume * this.sfxVolume;
+    if (!ctx || scaledVol <= 0.0002) return;
     const now = ctx.currentTime + delay;
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
@@ -249,7 +287,7 @@ class StudioSoundEngine {
     osc1.frequency.setValueAtTime(freq, now);
     osc2.frequency.setValueAtTime(freq * 2, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(scaledVol, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     const overtoneGain = ctx.createGain();
     overtoneGain.gain.setValueAtTime(0.22, now);

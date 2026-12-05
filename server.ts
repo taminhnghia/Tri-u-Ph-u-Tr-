@@ -11,18 +11,23 @@ import {
   getQuestionsForPacks,
 } from './src/data/questions.ts';
 import {
+  TtsQuotaError,
   explainQuestionWithAi,
   generateAiPackFromNotes,
   generateAiStudyCoach,
   generateAiTopicPack,
+  generatePhoneExpertCall,
+  synthesizeMcSpeech,
 } from './src/server/aiPackGenerator.ts';
 import type {
   AvatarFrameId,
   CommunityDeckSummary,
+  DifficultyTier,
   EmoteId,
   GhostChallengeRun,
   GhostStepRecord,
   Language,
+  McPersona,
   MultiplayerPlayer,
   MultiplayerRoomState,
   PublicRoomSummary,
@@ -889,7 +894,7 @@ async function startServer() {
 
   app.get('/api/packs', (_req, res) => {
     res.json({
-      currentWeek: 66,
+      currentWeek: 77,
       nextDropIso: getNextSundayMidnightIso(),
       packs: QUESTION_PACKS_META,
     });
@@ -966,24 +971,34 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ai/generate-from-notes', async (req, res) => {
+  const handleNotesToQuiz = async (req: express.Request, res: express.Response) => {
     try {
-      const body = (req.body ?? {}) as { notes?: unknown; title?: unknown; lang?: unknown };
-      const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 6000) : '';
+      const body = (req.body ?? {}) as {
+        notes?: unknown;
+        title?: unknown;
+        lang?: unknown;
+        count?: unknown;
+      };
+      const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 16000) : '';
       const title = sanitizeText(body.title, 70, '');
       const lang = sanitizeLang(body.lang);
+      const rawCount = Number(body.count);
+      const count: 5 | 10 | 15 = rawCount === 5 ? 5 : rawCount === 10 ? 10 : 15;
       if (notes.length < 40) {
         res.status(400).json({ error: 'Please paste at least 40 characters of notes.' });
         return;
       }
-      const pack = await generateAiPackFromNotes(notes, title, lang);
+      const pack = await generateAiPackFromNotes(notes, title, lang, count);
       res.json({ pack });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to generate pack from notes.';
       console.error('AI notes-to-quiz error:', message);
-      res.status(500).json({ error: message });
+      res.status(502).json({ error: message });
     }
-  });
+  };
+
+  app.post('/api/ai/generate-from-notes', handleNotesToQuiz);
+  app.post('/api/ai/notes-to-quiz', handleNotesToQuiz);
 
   app.post('/api/ai/study-coach', async (req, res) => {
     try {
@@ -1018,6 +1033,82 @@ async function startServer() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to generate AI Study Coach analysis.';
       console.error('AI study coach error:', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/tts', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { text?: unknown; lang?: unknown; persona?: unknown };
+      const text = typeof body.text === 'string' ? body.text.trim().slice(0, 420) : '';
+      const lang = sanitizeLang(body.lang);
+      const persona: McPersona =
+        body.persona === 'playful' || body.persona === 'dramatic' ? body.persona : 'formal';
+      if (!text) {
+        res.status(400).json({ error: 'Text is required for TTS.' });
+        return;
+      }
+      const audioBase64 = await synthesizeMcSpeech(text, lang, persona);
+      res.json({ audioBase64, mimeType: 'audio/wav' });
+    } catch (err) {
+      if (err instanceof TtsQuotaError) {
+        res.setHeader('Retry-After', String(err.retryAfterSec));
+        res.status(429).json({
+          error: err.message,
+          code: 'TTS_QUOTA_EXHAUSTED',
+          retryAfterSec: err.retryAfterSec,
+          isDailyLimit: err.isDailyLimit,
+        });
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'Failed to synthesize speech.';
+      console.error('AI TTS error:', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/phone-expert', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        questionText?: unknown;
+        options?: unknown;
+        correctIndex?: unknown;
+        category?: unknown;
+        difficulty?: unknown;
+        eliminatedIndices?: unknown;
+        lang?: unknown;
+      };
+      const questionText = sanitizeText(body.questionText, 300, '');
+      const options = Array.isArray(body.options)
+        ? body.options.slice(0, 4).map((o) => sanitizeText(o, 120, ''))
+        : [];
+      const correctIndex = Number(body.correctIndex);
+      const category = sanitizeCategory(body.category);
+      const rawDiff = Number(body.difficulty);
+      const difficulty: DifficultyTier = rawDiff === 3 ? 3 : rawDiff === 2 ? 2 : 1;
+      const eliminatedIndices = Array.isArray(body.eliminatedIndices)
+        ? body.eliminatedIndices.filter((n): n is number => Number.isInteger(n) && n >= 0 && n <= 3)
+        : [];
+      const lang = sanitizeLang(body.lang);
+
+      if (!questionText || options.length < 2) {
+        res.status(400).json({ error: 'Invalid question payload for phone expert.' });
+        return;
+      }
+
+      const expert = await generatePhoneExpertCall({
+        questionText,
+        options,
+        correctIndex: Number.isInteger(correctIndex) ? correctIndex : 0,
+        category,
+        difficulty,
+        eliminatedIndices,
+        lang,
+      });
+      res.json({ expert });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to reach studio expert.';
+      console.error('AI phone expert error:', message);
       res.status(500).json({ error: message });
     }
   });

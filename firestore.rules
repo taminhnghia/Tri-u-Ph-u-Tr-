@@ -37,62 +37,39 @@ service cloud.firestore {
     }
 
     function isValidLang(lang) {
-      return lang is string && lang.size() == 2 && (lang == 'vi' || lang == 'en' || lang == 'ja' || lang == 'es');
+      return lang is string && lang.size() == 2 && lang in ['vi', 'en', 'ja', 'es'];
     }
 
     function isValidCategory(cat) {
-      return cat is string && cat.size() <= 20 && (
-        cat == 'science' ||
-        cat == 'history' ||
-        cat == 'geography' ||
-        cat == 'culture' ||
-        cat == 'sports' ||
-        cat == 'technology' ||
-        cat == 'nature' ||
-        cat == 'literature'
-      );
+      return cat is string && cat.size() <= 20 && cat in [
+        'science', 'history', 'geography', 'culture',
+        'sports', 'technology', 'nature', 'literature'
+      ];
     }
 
     function isValidRankTier(tier) {
-      return tier is string && tier.size() <= 20 && (
-        tier == 'challenger' ||
-        tier == 'scholar' ||
-        tier == 'master' ||
-        tier == 'grandmaster' ||
-        tier == 'millionaire'
-      );
+      return tier is string && tier.size() <= 20 && tier in [
+        'challenger', 'scholar', 'master', 'grandmaster', 'millionaire'
+      ];
     }
 
     function isValidAvatarFrame(frame) {
-      return frame is string && frame.size() <= 32 && (
-        frame == 'default' ||
-        frame == 'gold_crown' ||
-        frame == 'emerald_sage' ||
-        frame == 'royal_violet' ||
-        frame == 'crimson_flame' ||
-        frame == 'cyber_cyan'
-      );
+      return frame is string && frame.size() <= 32 && frame in [
+        'default', 'gold_crown', 'emerald_sage', 'royal_violet', 'crimson_flame', 'cyber_cyan'
+      ];
     }
 
     function isValidStudioTheme(theme) {
-      return theme is string && theme.size() <= 32 && (
-        theme == 'classic_gold' ||
-        theme == 'cyber_arena' ||
-        theme == 'crimson_gala' ||
-        theme == 'emerald_vault'
-      );
+      return theme is string && theme.size() <= 32 && theme in [
+        'classic_gold', 'cyber_arena', 'crimson_gala', 'emerald_vault'
+      ];
     }
 
     function isValidPlayerTitle(title) {
-      return title is string && title.size() <= 32 && (
-        title == 'none' ||
-        title == 'history_sage' ||
-        title == 'blitz_flash' ||
-        title == 'royale_king' ||
-        title == 'boss_slayer' ||
-        title == 'grand_millionaire' ||
-        title == 'season_champion'
-      );
+      return title is string && title.size() <= 32 && title in [
+        'none', 'history_sage', 'blitz_flash', 'royale_king',
+        'boss_slayer', 'grand_millionaire', 'season_champion'
+      ];
     }
 
     function isBoundedStringList(arr, maxLen) {
@@ -103,92 +80,30 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is int && arr[0] >= 1 && arr[0] <= 15));
     }
 
-    // --- Validation Blueprints (Pillar 2) ---
-    function isValidUserProfile(data) {
+    function hasValidUserProfileKeys(data) {
       return data.keys().hasAll([
-          'uid',
-          'displayName',
-          'email',
-          'photoUrl',
-          'goldCoins',
-          'bestScore',
-          'totalWins',
-          'gamesPlayed',
-          'highestLevel',
-          'winStreak',
-          'preferredLang',
-          'itemTimeFreeze',
-          'itemSafetyShield',
-          'itemDoublePrize',
-          'itemExpertHint',
-          'unlockedRewards',
-          'downloadedPackIds',
-          'pvpRating',
-          'loginStreak',
-          'lastCheckInDate',
-          'lastDailyDate',
-          'achievements',
-          'equippedFrame',
-          'blitzBestScore',
-          'royaleWins',
-          'clanId',
-          'clanTag',
-          'lastClanChestWeek',
-          'seasonXp',
-          'claimedSeasonTiers',
-          'unlockedThemes',
-          'equippedTheme',
-          'equippedTitle',
-          'defeatedBosses',
-          'tournamentCups',
-          'endlessBestStreak',
-          'summitBestScore',
-          'battleCry',
-          'createdAt',
-          'updatedAt'
+          'uid', 'displayName', 'email', 'photoUrl', 'goldCoins', 'bestScore',
+          'totalWins', 'gamesPlayed', 'highestLevel', 'winStreak', 'preferredLang',
+          'itemTimeFreeze', 'itemSafetyShield', 'itemDoublePrize', 'itemExpertHint',
+          'unlockedRewards', 'downloadedPackIds', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'uid',
-          'displayName',
-          'email',
-          'photoUrl',
-          'goldCoins',
-          'bestScore',
-          'totalWins',
-          'gamesPlayed',
-          'highestLevel',
-          'winStreak',
-          'preferredLang',
-          'itemTimeFreeze',
-          'itemSafetyShield',
-          'itemDoublePrize',
-          'itemExpertHint',
-          'unlockedRewards',
-          'downloadedPackIds',
-          'pvpRating',
-          'loginStreak',
-          'lastCheckInDate',
-          'lastDailyDate',
-          'achievements',
-          'equippedFrame',
-          'blitzBestScore',
-          'royaleWins',
-          'clanId',
-          'clanTag',
-          'lastClanChestWeek',
-          'seasonXp',
-          'claimedSeasonTiers',
-          'unlockedThemes',
-          'equippedTheme',
-          'equippedTitle',
-          'defeatedBosses',
-          'tournamentCups',
-          'endlessBestStreak',
-          'summitBestScore',
-          'battleCry',
-          'createdAt',
-          'updatedAt'
-        ]) &&
+          'uid', 'displayName', 'email', 'photoUrl', 'goldCoins', 'bestScore',
+          'totalWins', 'gamesPlayed', 'highestLevel', 'winStreak', 'preferredLang',
+          'itemTimeFreeze', 'itemSafetyShield', 'itemDoublePrize', 'itemExpertHint',
+          'unlockedRewards', 'downloadedPackIds', 'pvpRating', 'loginStreak',
+          'lastCheckInDate', 'lastDailyDate', 'achievements', 'equippedFrame',
+          'blitzBestScore', 'royaleWins', 'clanId', 'clanTag', 'lastClanChestWeek',
+          'seasonXp', 'claimedSeasonTiers', 'unlockedThemes', 'equippedTheme',
+          'equippedTitle', 'defeatedBosses', 'tournamentCups', 'endlessBestStreak',
+          'summitBestScore', 'jeopardyBestScore', 'worldTourStars', 'battleCry',
+          'createdAt', 'updatedAt'
+        ]);
+    }
+
+    // --- Validation Blueprints (Pillar 2) ---
+    function isValidUserProfile(data) {
+      return data.keys().size() <= 42 &&
         isValidId(data.uid) &&
         data.uid == request.auth.uid &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
@@ -205,13 +120,13 @@ service cloud.firestore {
         data.itemSafetyShield is int && data.itemSafetyShield >= 0 && data.itemSafetyShield <= 99 &&
         data.itemDoublePrize is int && data.itemDoublePrize >= 0 && data.itemDoublePrize <= 99 &&
         data.itemExpertHint is int && data.itemExpertHint >= 0 && data.itemExpertHint <= 99 &&
-        isBoundedStringList(data.unlockedRewards, 30) &&
-        isBoundedStringList(data.downloadedPackIds, 30) &&
+        isBoundedStringList(data.unlockedRewards, 40) &&
+        isBoundedStringList(data.downloadedPackIds, 60) &&
         data.pvpRating is int && data.pvpRating >= 0 && data.pvpRating <= 10000 &&
         data.loginStreak is int && data.loginStreak >= 0 && data.loginStreak <= 3650 &&
         data.lastCheckInDate is string && data.lastCheckInDate.size() <= 16 &&
         data.lastDailyDate is string && data.lastDailyDate.size() <= 16 &&
-        isBoundedStringList(data.achievements, 30) &&
+        isBoundedStringList(data.achievements, 40) &&
         isValidAvatarFrame(data.equippedFrame) &&
         data.blitzBestScore is int && data.blitzBestScore >= 0 && data.blitzBestScore <= 1000000 &&
         data.royaleWins is int && data.royaleWins >= 0 && data.royaleWins <= 100000 &&
@@ -227,58 +142,29 @@ service cloud.firestore {
         data.tournamentCups is int && data.tournamentCups >= 0 && data.tournamentCups <= 10000 &&
         data.endlessBestStreak is int && data.endlessBestStreak >= 0 && data.endlessBestStreak <= 10000 &&
         data.summitBestScore is int && data.summitBestScore >= 0 && data.summitBestScore <= 5000 &&
+        data.jeopardyBestScore is int && data.jeopardyBestScore >= 0 && data.jeopardyBestScore <= 50000 &&
+        data.worldTourStars is int && data.worldTourStars >= 0 && data.worldTourStars <= 30 &&
         data.battleCry is string && data.battleCry.size() <= 60 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
-    function isValidLeaderboardEntry(data) {
+    function hasValidLeaderboardKeys(data) {
       return data.keys().hasAll([
-          'userId',
-          'displayName',
-          'photoUrl',
-          'bestScore',
-          'totalWins',
-          'highestLevel',
-          'rankTier',
-          'preferredLang',
-          'pvpRating',
-          'equippedFrame',
-          'clanTag',
-          'blitzBestScore',
-          'royaleWins',
-          'equippedTitle',
-          'seasonLevel',
-          'tournamentCups',
-          'endlessBestStreak',
-          'summitBestScore',
-          'battleCry',
-          'createdAt',
-          'updatedAt'
+          'userId', 'displayName', 'photoUrl', 'bestScore', 'totalWins',
+          'highestLevel', 'rankTier', 'preferredLang', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'userId',
-          'displayName',
-          'photoUrl',
-          'bestScore',
-          'totalWins',
-          'highestLevel',
-          'rankTier',
-          'preferredLang',
-          'pvpRating',
-          'equippedFrame',
-          'clanTag',
-          'blitzBestScore',
-          'royaleWins',
-          'equippedTitle',
-          'seasonLevel',
-          'tournamentCups',
-          'endlessBestStreak',
-          'summitBestScore',
-          'battleCry',
-          'createdAt',
-          'updatedAt'
-        ]) &&
+          'userId', 'displayName', 'photoUrl', 'bestScore', 'totalWins',
+          'highestLevel', 'rankTier', 'preferredLang', 'pvpRating', 'equippedFrame',
+          'clanTag', 'blitzBestScore', 'royaleWins', 'equippedTitle', 'seasonLevel',
+          'tournamentCups', 'endlessBestStreak', 'summitBestScore', 'jeopardyBestScore',
+          'worldTourStars', 'battleCry', 'createdAt', 'updatedAt'
+        ]);
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().size() <= 23 &&
         isValidId(data.userId) &&
         data.userId == request.auth.uid &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
@@ -298,6 +184,8 @@ service cloud.firestore {
         data.tournamentCups is int && data.tournamentCups >= 0 && data.tournamentCups <= 10000 &&
         data.endlessBestStreak is int && data.endlessBestStreak >= 0 && data.endlessBestStreak <= 10000 &&
         data.summitBestScore is int && data.summitBestScore >= 0 && data.summitBestScore <= 5000 &&
+        data.jeopardyBestScore is int && data.jeopardyBestScore >= 0 && data.jeopardyBestScore <= 50000 &&
+        data.worldTourStars is int && data.worldTourStars >= 0 && data.worldTourStars <= 30 &&
         data.battleCry is string && data.battleCry.size() <= 60 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -441,6 +329,21 @@ service cloud.firestore {
     }
 
     // --- Collection 1: Private User Profiles & Cloud Backup (/users/{userId}) ---
+    function isLegacyUserProfileDoc(data) {
+      return !('uid' in data) ||
+        data.uid != request.auth.uid ||
+        !('email' in data) || !(data.email is string) || data.email.size() > 160 ||
+        !('createdAt' in data) || !(data.createdAt is timestamp) ||
+        !hasValidUserProfileKeys(data);
+    }
+
+    function isLegacyLeaderboardDoc(data) {
+      return !('userId' in data) ||
+        data.userId != request.auth.uid ||
+        !('createdAt' in data) || !(data.createdAt is timestamp) ||
+        !hasValidLeaderboardKeys(data);
+    }
+
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -448,6 +351,7 @@ service cloud.firestore {
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&
         isOwner(userId) &&
+        hasValidUserProfileKeys(incoming()) &&
         isValidUserProfile(incoming()) &&
         incoming().uid == userId &&
         incoming().createdAt == request.time &&
@@ -457,49 +361,36 @@ service cloud.firestore {
         isValidId(userId) &&
         isOwner(userId) &&
         isValidUserProfile(incoming()) &&
-        incoming().uid == existing().uid &&
-        incoming().createdAt == existing().createdAt &&
+        incoming().uid == userId &&
         incoming().updatedAt == request.time &&
         (
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName',
-            'photoUrl',
-            'goldCoins',
-            'bestScore',
-            'totalWins',
-            'gamesPlayed',
-            'highestLevel',
-            'winStreak',
-            'preferredLang',
-            'itemTimeFreeze',
-            'itemSafetyShield',
-            'itemDoublePrize',
-            'itemExpertHint',
-            'unlockedRewards',
-            'downloadedPackIds',
-            'pvpRating',
-            'loginStreak',
-            'lastCheckInDate',
-            'lastDailyDate',
-            'achievements',
-            'equippedFrame',
-            'blitzBestScore',
-            'royaleWins',
-            'clanId',
-            'clanTag',
-            'lastClanChestWeek',
-            'seasonXp',
-            'claimedSeasonTiers',
-            'unlockedThemes',
-            'equippedTheme',
-            'equippedTitle',
-            'defeatedBosses',
-            'tournamentCups',
-            'endlessBestStreak',
-            'summitBestScore',
-            'battleCry',
-            'updatedAt'
-          ])
+          (
+            'uid' in existing() &&
+            'createdAt' in existing() &&
+            existing().createdAt is timestamp &&
+            incoming().uid == existing().uid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoUrl', 'goldCoins', 'bestScore', 'totalWins',
+              'gamesPlayed', 'highestLevel', 'winStreak', 'preferredLang',
+              'itemTimeFreeze', 'itemSafetyShield', 'itemDoublePrize', 'itemExpertHint',
+              'unlockedRewards', 'downloadedPackIds', 'pvpRating', 'loginStreak',
+              'lastCheckInDate', 'lastDailyDate', 'achievements', 'equippedFrame',
+              'blitzBestScore', 'royaleWins', 'clanId', 'clanTag', 'lastClanChestWeek',
+              'seasonXp', 'claimedSeasonTiers', 'unlockedThemes', 'equippedTheme',
+              'equippedTitle', 'defeatedBosses', 'tournamentCups', 'endlessBestStreak',
+              'summitBestScore', 'jeopardyBestScore', 'worldTourStars', 'battleCry',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            hasValidUserProfileKeys(incoming()) &&
+            isLegacyUserProfileDoc(existing()) &&
+            (
+              ('createdAt' in existing() && existing().createdAt is timestamp && incoming().createdAt == existing().createdAt) ||
+              ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
+            )
+          )
         );
 
       allow delete: if false;
@@ -513,6 +404,7 @@ service cloud.firestore {
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&
         isOwner(userId) &&
+        hasValidLeaderboardKeys(incoming()) &&
         isValidLeaderboardEntry(incoming()) &&
         incoming().userId == userId &&
         incoming().createdAt == request.time &&
@@ -523,31 +415,31 @@ service cloud.firestore {
         isValidId(userId) &&
         isOwner(userId) &&
         isValidLeaderboardEntry(incoming()) &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
+        incoming().userId == userId &&
         incoming().updatedAt == request.time &&
         (
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName',
-            'photoUrl',
-            'bestScore',
-            'totalWins',
-            'highestLevel',
-            'rankTier',
-            'preferredLang',
-            'pvpRating',
-            'equippedFrame',
-            'clanTag',
-            'blitzBestScore',
-            'royaleWins',
-            'equippedTitle',
-            'seasonLevel',
-            'tournamentCups',
-            'endlessBestStreak',
-            'summitBestScore',
-            'battleCry',
-            'updatedAt'
-          ])
+          (
+            'userId' in existing() &&
+            'createdAt' in existing() &&
+            existing().createdAt is timestamp &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoUrl', 'bestScore', 'totalWins', 'highestLevel',
+              'rankTier', 'preferredLang', 'pvpRating', 'equippedFrame', 'clanTag',
+              'blitzBestScore', 'royaleWins', 'equippedTitle', 'seasonLevel',
+              'tournamentCups', 'endlessBestStreak', 'summitBestScore', 'jeopardyBestScore',
+              'worldTourStars', 'battleCry', 'updatedAt'
+            ])
+          ) ||
+          (
+            hasValidLeaderboardKeys(incoming()) &&
+            isLegacyLeaderboardDoc(existing()) &&
+            (
+              ('createdAt' in existing() && existing().createdAt is timestamp && incoming().createdAt == existing().createdAt) ||
+              ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
+            )
+          )
         );
 
       allow delete: if false;

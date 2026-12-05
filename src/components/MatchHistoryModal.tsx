@@ -56,6 +56,17 @@ const COPY: Record<
       team: 'Đội 2v2',
       summit: 'Lên Đỉnh 4V',
       host: 'MC Lớp Học',
+      jeopardy: 'Jeopardy 5×5',
+      worldtour: 'Du Hành 10 Chặng',
+      visualblitz: 'Nhìn Hình & Âm Thanh',
+      buzzer: 'Bấm Chuông Nhóm',
+      crownwheel: 'Vòng Xoay 6 Vương Miện',
+      exam: 'Phòng Thi Thử',
+      mystery: 'Lật 5 Dữ Kiện',
+      wager: 'Sàn Cược 7 Vòng',
+      chronology: 'Thang Thứ Hạng',
+      connections: 'Kết Nối 4×4',
+      triathlon: 'Triathlon Ngày',
     },
   },
   en: {
@@ -81,6 +92,17 @@ const COPY: Record<
       team: '2v2 Team',
       summit: 'Summit 4R',
       host: 'Live Host',
+      jeopardy: 'Jeopardy 5×5',
+      worldtour: 'World Tour',
+      visualblitz: 'Visual & Audio Blitz',
+      buzzer: 'Party Buzzer',
+      crownwheel: '6-Crown Wheel',
+      exam: 'Mock Exam',
+      mystery: '5-Clue Mystery',
+      wager: 'Wager Gauntlet',
+      chronology: 'Chronology Ladder',
+      connections: 'Connections 4×4',
+      triathlon: 'Daily Triathlon',
     },
   },
   ja: {
@@ -106,6 +128,17 @@ const COPY: Record<
       team: '2v2チーム',
       summit: '頂上4R',
       host: 'MCホスト',
+      jeopardy: 'Jeopardy 5×5',
+      worldtour: 'ワールドツアー',
+      visualblitz: '映像・音楽ブリッツ',
+      buzzer: '早押しパーティ',
+      crownwheel: '6つの王冠ルーレット',
+      exam: '模擬試験',
+      mystery: '5つの手がかり',
+      wager: '7R賭けアリーナ',
+      chronology: '年代並べ替え',
+      connections: 'コネクション4×4',
+      triathlon: 'デイリー3連戦',
     },
   },
   es: {
@@ -131,6 +164,17 @@ const COPY: Record<
       team: 'Equipo 2v2',
       summit: 'Cumbre 4R',
       host: 'Anfitrión MC',
+      jeopardy: 'Jeopardy 5×5',
+      worldtour: 'Gira Mundial',
+      visualblitz: 'Blitz Visual y Audio',
+      buzzer: 'Timbre Fiesta',
+      crownwheel: 'Ruleta 6 Coronas',
+      exam: 'Examen Simulado',
+      mystery: 'Misterio 5 Pistas',
+      wager: 'Apuestas 7R',
+      chronology: 'Cronología',
+      connections: 'Conexiones 4×4',
+      triathlon: 'Triatlón Diario',
     },
   },
 };
@@ -282,7 +326,29 @@ export const MatchHistoryModal: React.FC<MatchHistoryModalProps> = ({
 
         {/* Filter Bar */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {(['all', 'solo', 'daily', 'summit', 'blitz', 'boss', 'tournament', 'endless', 'pvp', 'team', 'royale'] as const).map((m) => (
+          {(
+            [
+              'all',
+              'solo',
+              'daily',
+              'crownwheel',
+              'exam',
+              'mystery',
+              'wager',
+              'visualblitz',
+              'buzzer',
+              'jeopardy',
+              'worldtour',
+              'summit',
+              'blitz',
+              'boss',
+              'tournament',
+              'endless',
+              'pvp',
+              'team',
+              'royale',
+            ] as const
+          ).map((m) => (
             <button
               key={m}
               onClick={() => setFilter(m)}

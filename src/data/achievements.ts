@@ -313,11 +313,16 @@ export function getCurrentWeekKey(): string {
   return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
-export function isYesterdayUtc(prevDateKey: string, todayDateKey: string): boolean {
-  if (!prevDateKey || !todayDateKey) return false;
+export function daysBetweenUtc(prevDateKey: string, currentDateKey: string): number {
+  if (!prevDateKey || !currentDateKey) return 0;
   const prev = new Date(`${prevDateKey}T00:00:00Z`).getTime();
-  const today = new Date(`${todayDateKey}T00:00:00Z`).getTime();
-  return today - prev === 86_400_000;
+  const curr = new Date(`${currentDateKey}T00:00:00Z`).getTime();
+  if (Number.isNaN(prev) || Number.isNaN(curr)) return 0;
+  return Math.round((curr - prev) / 86_400_000);
+}
+
+export function isYesterdayUtc(prevDateKey: string, todayDateKey: string): boolean {
+  return daysBetweenUtc(prevDateKey, todayDateKey) === 1;
 }
 
 export function getUnlockedFrames(achievements: string[]): AvatarFrameId[] {

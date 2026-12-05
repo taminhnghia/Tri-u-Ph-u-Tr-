@@ -1,14 +1,30 @@
-import React, { useMemo, useState } from 'react';
-import { BookOpenCheck, Brain, Check, Layers, Loader2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpenCheck,
+  Brain,
+  Check,
+  Headphones,
+  Layers,
+  Loader2,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { AiExplainCard } from './AiExplainCard.tsx';
 import { TRANSLATIONS } from '../data/i18n.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
+import { voiceNarrator } from '../lib/voiceNarrator.ts';
+import { loadSrsMap, recordSrsReview } from '../lib/offlineStorage.ts';
 import type {
   CategoryMasteryStat,
   Language,
   Question,
   QuestionCategory,
   QuestionPackFull,
+  SrsCardState,
   StudyCoachResponse,
   WrongAnswerRecord,
 } from '../types/game.ts';
@@ -19,6 +35,8 @@ interface StudyNotebookModalProps {
   wrongAnswers: WrongAnswerRecord[];
   offlinePacks: Record<string, QuestionPackFull>;
   categoryStats: Record<QuestionCategory, CategoryMasteryStat>;
+  initialMode?: 'list' | 'flashcard' | 'coach';
+  initialSourceId?: string;
   onClose: () => void;
   onPracticeMistakes: () => void;
   onClearMistake: (questionId: string) => void;
@@ -110,6 +128,8 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
   wrongAnswers,
   offlinePacks,
   categoryStats,
+  initialMode,
+  initialSourceId,
   onClose,
   onPracticeMistakes,
   onClearMistake,
@@ -118,16 +138,21 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
 }) => {
   const t = TRANSLATIONS[lang];
   const fc = FLASH_COPY[lang];
-  const [mode, setMode] = useState<'list' | 'flashcard' | 'coach'>('list');
+  const [mode, setMode] = useState<'list' | 'flashcard' | 'coach'>(initialMode ?? 'list');
   const [coachLoading, setCoachLoading] = useState(false);
   const [coachError, setCoachError] = useState<string | null>(null);
   const [coachResult, setCoachResult] = useState<StudyCoachResponse | null>(null);
   const [sourceId, setSourceId] = useState<string>(
-    wrongAnswers.length > 0 ? 'mistakes' : 'core-classic'
+    initialSourceId ?? (wrongAnswers.length > 0 ? 'mistakes' : 'core-classic')
   );
   const [flipped, setFlipped] = useState(false);
   const [queueOrder, setQueueOrder] = useState<string[]>([]);
   const [reviewedSession, setReviewedSession] = useState(0);
+  const [audioAutoPlay, setAudioAutoPlay] = useState(false);
+  const [thinkDelaySec, setThinkDelaySec] = useState<3 | 4 | 6>(4);
+  const [audioCountdown, setAudioCountdown] = useState<number | null>(null);
+  const [audioPhase, setAudioPhase] = useState<'idle' | 'question' | 'answer'>('idle');
+  const audioTimersRef = useRef<number[]>([]);
 
   const coachCopy = {
     vi: {
@@ -209,14 +234,34 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
     }
   };
 
+  const [srsMap, setSrsMap] = useState<Record<string, SrsCardState>>(() => loadSrsMap());
+  const [dueOnly, setDueOnly] = useState(false);
+
   const packList = useMemo(() => Object.values(offlinePacks), [offlinePacks]);
 
-  const activeDeckQuestions: Question[] = useMemo(() => {
+  const rawDeckQuestions: Question[] = useMemo(() => {
     if (sourceId === 'mistakes') {
       return wrongAnswers.map((r) => r.question);
     }
     return offlinePacks[sourceId]?.questions ?? [];
   }, [sourceId, wrongAnswers, offlinePacks]);
+
+  const dueCount = useMemo(() => {
+    const now = Date.now();
+    return rawDeckQuestions.filter((q) => {
+      const st = srsMap[q.id];
+      return !st || st.nextReviewAt <= now;
+    }).length;
+  }, [rawDeckQuestions, srsMap]);
+
+  const activeDeckQuestions: Question[] = useMemo(() => {
+    if (!dueOnly) return rawDeckQuestions;
+    const now = Date.now();
+    return rawDeckQuestions.filter((q) => {
+      const st = srsMap[q.id];
+      return !st || st.nextReviewAt <= now;
+    });
+  }, [rawDeckQuestions, dueOnly, srsMap]);
 
   const orderedDeck: Question[] = useMemo(() => {
     if (queueOrder.length === 0) return activeDeckQuestions;
@@ -237,23 +282,129 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
     setQueueOrder(qs.map((q) => q.id));
   };
 
-  const handleAgain = () => {
-    if (!currentCard) return;
-    soundEngine.playClick();
-    setFlipped(false);
-    const ids = orderedDeck.map((q) => q.id);
-    if (ids.length > 1) {
-      setQueueOrder([...ids.slice(1), ids[0]]);
-    }
+  const clearAudioTimers = () => {
+    audioTimersRef.current.forEach((id) => window.clearTimeout(id));
+    audioTimersRef.current = [];
   };
 
-  const handleMastered = () => {
+  const stopAudioStudy = () => {
+    clearAudioTimers();
+    voiceNarrator.stop();
+    setAudioAutoPlay(false);
+    setAudioCountdown(null);
+    setAudioPhase('idle');
+  };
+
+  useEffect(() => {
+    return () => {
+      audioTimersRef.current.forEach((id) => window.clearTimeout(id));
+      audioTimersRef.current = [];
+      voiceNarrator.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mode !== 'flashcard' && audioAutoPlay) {
+      stopAudioStudy();
+    }
+  }, [mode, audioAutoPlay]);
+
+  const currentCardId = currentCard?.id ?? '';
+
+  useEffect(() => {
+    if (!audioAutoPlay || mode !== 'flashcard' || !currentCard) {
+      clearAudioTimers();
+      setAudioCountdown(null);
+      setAudioPhase('idle');
+      return;
+    }
+
+    clearAudioTimers();
+    setFlipped(false);
+    setAudioPhase('question');
+    setAudioCountdown(thinkDelaySec);
+
+    const qText = currentCard.text[lang];
+    const correctAns = currentCard.options[lang][currentCard.correctIndex];
+    const explainText = currentCard.explanation[lang];
+
+    voiceNarrator.speak(qText, lang, true);
+
+    // Estimate speech duration (~1.8s base + ~45ms/char, capped) plus think delay
+    const qReadMs = Math.min(5500, Math.max(1800, qText.length * 48));
+    const countdownStartMs = qReadMs;
+
+    for (let s = 0; s < thinkDelaySec; s++) {
+      const tid = window.setTimeout(() => {
+        setAudioCountdown(thinkDelaySec - s);
+      }, countdownStartMs + s * 1000);
+      audioTimersRef.current.push(tid);
+    }
+
+    const revealMs = countdownStartMs + thinkDelaySec * 1000;
+    const revealTid = window.setTimeout(() => {
+      setAudioCountdown(null);
+      setAudioPhase('answer');
+      setFlipped(true);
+      soundEngine.playClick();
+      const answerPrefix =
+        lang === 'vi'
+          ? 'Đáp án đúng là: '
+          : lang === 'ja'
+            ? '正解は、'
+            : lang === 'es'
+              ? 'La respuesta correcta es: '
+              : 'The correct answer is: ';
+      voiceNarrator.speak(`${answerPrefix}${correctAns}. ${explainText}`, lang, true);
+    }, revealMs);
+    audioTimersRef.current.push(revealTid);
+
+    const ansReadMs = Math.min(7200, Math.max(3200, (correctAns.length + explainText.length) * 46));
+    const advanceTid = window.setTimeout(() => {
+      const nextMap = recordSrsReview(currentCard.id, 'good');
+      setSrsMap(nextMap);
+      setFlipped(false);
+      setReviewedSession((n) => n + 1);
+      onFlashcardReviewed();
+      const ids = orderedDeck.map((q) => q.id).filter((id) => id !== currentCard.id);
+      if (ids.length === 0) {
+        stopAudioStudy();
+      }
+      setQueueOrder(ids);
+    }, revealMs + ansReadMs);
+    audioTimersRef.current.push(advanceTid);
+
+    return () => {
+      clearAudioTimers();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioAutoPlay, mode, currentCardId, thinkDelaySec, lang]);
+
+  const handleSrsRate = (rating: 'hard' | 'good' | 'easy') => {
     if (!currentCard) return;
-    soundEngine.playCorrect();
+    if (audioAutoPlay) {
+      clearAudioTimers();
+      voiceNarrator.stop();
+    }
+    const nextMap = recordSrsReview(currentCard.id, rating);
+    setSrsMap(nextMap);
     setFlipped(false);
     setReviewedSession((n) => n + 1);
     onFlashcardReviewed();
-    if (sourceId === 'mistakes') {
+
+    if (rating === 'hard') {
+      soundEngine.playClick();
+      const ids = orderedDeck.map((q) => q.id);
+      if (ids.length > 1) {
+        setQueueOrder([...ids.slice(1), ids[0]]);
+      } else {
+        setQueueOrder([]);
+      }
+      return;
+    }
+
+    soundEngine.playCorrect();
+    if (rating === 'easy' && sourceId === 'mistakes') {
       onClearMistake(currentCard.id);
     }
     const ids = orderedDeck.map((q) => q.id).filter((id) => id !== currentCard.id);
@@ -518,18 +669,119 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
                     </select>
                   </label>
 
-                  <span className="font-mono-num text-xs text-slate-400">
-                    {fc.reviewedCount}: <strong className="text-[#F2C964]">{reviewedSession}</strong>
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDueOnly((d) => !d);
+                        setQueueOrder([]);
+                      }}
+                      className={`min-h-[34px] px-3 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+                        dueOnly
+                          ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
+                          : 'border-white/15 bg-[#060D1C] text-slate-300 hover:border-white/30'
+                      }`}
+                    >
+                      {lang === 'vi' ? `Đến hạn SRS (${dueCount})` : `Due SRS (${dueCount})`}
+                    </button>
+                    <span className="font-mono-num text-xs text-slate-400">
+                      {fc.reviewedCount}: <strong className="text-[#F2C964]">{reviewedSession}</strong>
+                    </span>
+                  </div>
                 </div>
+
+                {/* Hands-Free Audio Flashcard Study Bar */}
+                {currentCard && (
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (audioAutoPlay) {
+                            stopAudioStudy();
+                          } else {
+                            voiceNarrator.unlockSpeaker();
+                            setAudioAutoPlay(true);
+                          }
+                        }}
+                        className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                          audioAutoPlay
+                            ? 'bg-emerald-400 text-[#060D1C]'
+                            : 'bg-[#060D1C] text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/20'
+                        }`}
+                      >
+                        {audioAutoPlay ? (
+                          <>
+                            <Pause className="h-3.5 w-3.5" />
+                            {lang === 'vi' ? 'Tạm dừng Nghe' : 'Pause Audio'}
+                          </>
+                        ) : (
+                          <>
+                            <Headphones className="h-3.5 w-3.5" />
+                            {lang === 'vi' ? 'Nghe Ôn Rảnh Tay' : 'Hands-Free Audio'}
+                          </>
+                        )}
+                      </button>
+
+                      {audioAutoPlay && (
+                        <button
+                          type="button"
+                          onClick={() => handleSrsRate('good')}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#060D1C] px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-white/10"
+                          title="Skip"
+                        >
+                          <SkipForward className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+
+                      <span className="text-xs text-emerald-200">
+                        {audioAutoPlay
+                          ? audioPhase === 'answer'
+                            ? lang === 'vi'
+                              ? 'Đang đọc đáp án & giải thích...'
+                              : 'Reading answer & explanation...'
+                            : audioCountdown !== null
+                              ? lang === 'vi'
+                                ? `Suy nghĩ (${audioCountdown}s)...`
+                                : `Think (${audioCountdown}s)...`
+                              : lang === 'vi'
+                                ? 'Đang đọc câu hỏi...'
+                                : 'Reading question...'
+                          : lang === 'vi'
+                            ? 'Tự đọc câu hỏi → đếm ngược → lật đáp án'
+                            : 'Auto-read question → pause → flip answer'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 text-[11px]">
+                      {([3, 4, 6] as const).map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setThinkDelaySec(sec)}
+                          className={`font-mono-num rounded-md px-2 py-1 font-bold transition ${
+                            thinkDelaySec === sec
+                              ? 'bg-emerald-400 text-[#060D1C]'
+                              : 'bg-[#060D1C] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {!currentCard ? (
                   <div className="rounded-2xl bg-[#060D1C] border border-white/10 p-8 text-center space-y-4">
                     <Sparkles className="w-8 h-8 text-[#E5B84B] mx-auto" />
                     <p className="text-sm font-semibold text-white">{fc.doneTitle}</p>
-                    {activeDeckQuestions.length > 0 && (
+                    {rawDeckQuestions.length > 0 && (
                       <button
-                        onClick={() => resetQueueForSource(sourceId)}
+                        onClick={() => {
+                          setDueOnly(false);
+                          resetQueueForSource(sourceId);
+                        }}
                         className="min-h-[40px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964]"
                       >
                         {fc.restartBtn}
@@ -556,6 +808,9 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
                       <div className="flex items-center justify-between text-xs text-slate-400">
                         <span>{t.categories[currentCard.category]}</span>
                         <span className="font-mono-num">
+                          {srsMap[currentCard.id]
+                            ? `SRS ${srsMap[currentCard.id].intervalDays}d · `
+                            : ''}
                           {orderedDeck.length} left
                         </span>
                       </div>
@@ -604,18 +859,31 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="grid grid-cols-3 gap-2.5">
                       <button
-                        onClick={handleAgain}
-                        className="flex-1 min-h-[44px] rounded-xl bg-[#060D1C] border border-white/15 text-xs font-semibold text-slate-200 hover:border-white/35"
+                        type="button"
+                        onClick={() => handleSrsRate('hard')}
+                        className="min-h-[44px] rounded-xl bg-rose-500/12 border border-rose-400/40 text-xs font-bold text-rose-200 hover:bg-rose-500/20"
                       >
-                        {fc.againBtn}
+                        {lang === 'vi' ? 'Khó · 1 ngày' : 'Hard · 1d'}
                       </button>
                       <button
-                        onClick={handleMastered}
-                        className="flex-1 min-h-[44px] rounded-xl bg-emerald-500 text-[#060D1C] text-xs font-bold hover:bg-emerald-400 transition-colors"
+                        type="button"
+                        onClick={() => handleSrsRate('good')}
+                        className="min-h-[44px] rounded-xl bg-sky-500/15 border border-sky-400/40 text-xs font-bold text-sky-200 hover:bg-sky-500/25"
                       >
-                        {fc.masteredBtn}
+                        {lang === 'vi'
+                          ? `Tốt · ${(srsMap[currentCard.id]?.intervalDays ?? 0) >= 3 ? '7' : '3'} ngày`
+                          : `Good · ${(srsMap[currentCard.id]?.intervalDays ?? 0) >= 3 ? '7' : '3'}d`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSrsRate('easy')}
+                        className="min-h-[44px] rounded-xl bg-emerald-500 text-[#060D1C] text-xs font-bold hover:bg-emerald-400 transition-colors"
+                      >
+                        {lang === 'vi'
+                          ? `Dễ · ${(srsMap[currentCard.id]?.intervalDays ?? 0) >= 7 ? '14' : '7'} ngày`
+                          : `Easy · ${(srsMap[currentCard.id]?.intervalDays ?? 0) >= 7 ? '14' : '7'}d`}
                       </button>
                     </div>
                   </div>
