@@ -458,7 +458,10 @@ export type MatchHistoryMode =
   | 'wager'
   | 'chronology'
   | 'connections'
-  | 'triathlon';
+  | 'triathlon'
+  | 'spire'
+  | 'truefalse'
+  | 'wordle';
 
 export interface MatchHistoryRecord {
   id: string;
@@ -609,4 +612,40 @@ export interface ConnectionsBoard {
   title: Record<Language, string>;
   groups: [ConnectionsGroup, ConnectionsGroup, ConnectionsGroup, ConnectionsGroup];
 }
+
+export type SpireRelicId =
+  | 'extra_time'
+  | 'iron_shield'
+  | 'double_science'
+  | 'double_history'
+  | 'auto_trim'
+  | 'gold_magnet'
+  | 'combo_surge'
+  | 'free_skip';
+
+export interface SpireRelicDef {
+  id: SpireRelicId;
+  title: Record<Language, string>;
+  description: Record<Language, string>;
+  badge: string;
+}
+
+export interface TrueFalseStatement {
+  id: string;
+  category: QuestionCategory;
+  isTrue: boolean;
+  statement: Record<Language, string>;
+  explanation: Record<Language, string>;
+}
+
+export interface TriviaWordleEntry {
+  id: string;
+  answer: string; // Uppercase ASCII A-Z (5-8 letters)
+  category: QuestionCategory;
+  clues: [Record<Language, string>, Record<Language, string>, Record<Language, string>];
+  explanation: Record<Language, string>;
+}
+
+export type StudyHeatmapMap = Record<string, number>;
+
 

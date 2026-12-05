@@ -1,53 +1,133 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Award,
   BookOpen,
   Gift,
   Home,
+  ShieldCheck,
   Sparkles,
   Users,
   WifiOff,
 } from 'lucide-react';
-import { BlitzGameArena } from './components/BlitzGameArena.tsx';
-import { BossBattleArena, type BossMatchResult } from './components/BossBattleArena.tsx';
-import { BuzzerPartyArena } from './components/BuzzerPartyArena.tsx';
-import { ChronologyArena } from './components/ChronologyArena.tsx';
-import { ConnectionsArena } from './components/ConnectionsArena.tsx';
-import { CrownWheelArena } from './components/CrownWheelArena.tsx';
-import { DailyTriathlonArena } from './components/DailyTriathlonArena.tsx';
-import { DailyWheelModal, type WheelReward } from './components/DailyWheelModal.tsx';
-import {
-  EndlessArena,
-  type EndlessRunResult,
-  type FastestFingerResult,
-} from './components/EndlessArena.tsx';
+import type { BossMatchResult } from './components/BossBattleArena.tsx';
+import { ConfirmExitModal } from './components/ConfirmExitModal.tsx';
+import type { WheelReward } from './components/DailyWheelModal.tsx';
+import type { EndlessRunResult, FastestFingerResult } from './components/EndlessArena.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
-import { FiveClueMysteryArena } from './components/FiveClueMysteryArena.tsx';
 import { HomeDashboard } from './components/HomeDashboard.tsx';
-import { IqRadarModal } from './components/IqRadarModal.tsx';
-import { LeaderboardView } from './components/LeaderboardView.tsx';
-import { MatchHistoryModal } from './components/MatchHistoryModal.tsx';
-import { MockExamArena } from './components/MockExamArena.tsx';
-import { MultiplayerLobby } from './components/MultiplayerLobby.tsx';
-import { PacksOfflineView } from './components/PacksOfflineView.tsx';
-import { QuickLauncherModal, type QuickLauncherAction } from './components/QuickLauncherModal.tsx';
-import { QuizStudioModal } from './components/QuizStudioModal.tsx';
-import { RewardsShopView } from './components/RewardsShopView.tsx';
-import { SettingsBackupModal } from './components/SettingsBackupModal.tsx';
-import { SoloGameArena } from './components/SoloGameArena.tsx';
-import { StudyNotebookModal } from './components/StudyNotebookModal.tsx';
-import { SummitArena, type SummitMatchResult } from './components/SummitArena.tsx';
-import { JeopardyArena } from './components/JeopardyArena.tsx';
-import { WorldTourArena } from './components/WorldTourArena.tsx';
-import { TrophyCaseModal } from './components/TrophyCaseModal.tsx';
-import {
-  TournamentArena,
-  type TournamentMatchResult,
-} from './components/TournamentArena.tsx';
-import { VictoryCardModal } from './components/VictoryCardModal.tsx';
-import { VisualBlitzArena } from './components/VisualBlitzArena.tsx';
-import { WagerGauntletArena } from './components/WagerGauntletArena.tsx';
+import type { OnboardingTrack } from './components/OnboardingModal.tsx';
+import { PomodoroFocusBar } from './components/PomodoroFocusBar.tsx';
+import { PwaUpdateBanner } from './components/PwaUpdateBanner.tsx';
+import type { QuickLauncherAction } from './components/QuickLauncherModal.tsx';
+import type { SummitMatchResult } from './components/SummitArena.tsx';
+import type { TournamentMatchResult } from './components/TournamentArena.tsx';
+
+const BlitzGameArena = lazy(() =>
+  import('./components/BlitzGameArena.tsx').then((m) => ({ default: m.BlitzGameArena }))
+);
+const BossBattleArena = lazy(() =>
+  import('./components/BossBattleArena.tsx').then((m) => ({ default: m.BossBattleArena }))
+);
+const BuzzerPartyArena = lazy(() =>
+  import('./components/BuzzerPartyArena.tsx').then((m) => ({ default: m.BuzzerPartyArena }))
+);
+const ChronologyArena = lazy(() =>
+  import('./components/ChronologyArena.tsx').then((m) => ({ default: m.ChronologyArena }))
+);
+const ConnectionsArena = lazy(() =>
+  import('./components/ConnectionsArena.tsx').then((m) => ({ default: m.ConnectionsArena }))
+);
+const CrownWheelArena = lazy(() =>
+  import('./components/CrownWheelArena.tsx').then((m) => ({ default: m.CrownWheelArena }))
+);
+const DailyTriathlonArena = lazy(() =>
+  import('./components/DailyTriathlonArena.tsx').then((m) => ({ default: m.DailyTriathlonArena }))
+);
+const DailyWheelModal = lazy(() =>
+  import('./components/DailyWheelModal.tsx').then((m) => ({ default: m.DailyWheelModal }))
+);
+const EndlessArena = lazy(() =>
+  import('./components/EndlessArena.tsx').then((m) => ({ default: m.EndlessArena }))
+);
+const FiveClueMysteryArena = lazy(() =>
+  import('./components/FiveClueMysteryArena.tsx').then((m) => ({ default: m.FiveClueMysteryArena }))
+);
+const IqRadarModal = lazy(() =>
+  import('./components/IqRadarModal.tsx').then((m) => ({ default: m.IqRadarModal }))
+);
+const JeopardyArena = lazy(() =>
+  import('./components/JeopardyArena.tsx').then((m) => ({ default: m.JeopardyArena }))
+);
+const KnowledgeSpireArena = lazy(() =>
+  import('./components/KnowledgeSpireArena.tsx').then((m) => ({ default: m.KnowledgeSpireArena }))
+);
+const LeaderboardView = lazy(() =>
+  import('./components/LeaderboardView.tsx').then((m) => ({ default: m.LeaderboardView }))
+);
+const LegalAboutModal = lazy(() =>
+  import('./components/LegalAboutModal.tsx').then((m) => ({ default: m.LegalAboutModal }))
+);
+const MatchHistoryModal = lazy(() =>
+  import('./components/MatchHistoryModal.tsx').then((m) => ({ default: m.MatchHistoryModal }))
+);
+const MockExamArena = lazy(() =>
+  import('./components/MockExamArena.tsx').then((m) => ({ default: m.MockExamArena }))
+);
+const MultiplayerLobby = lazy(() =>
+  import('./components/MultiplayerLobby.tsx').then((m) => ({ default: m.MultiplayerLobby }))
+);
+const OnboardingModal = lazy(() =>
+  import('./components/OnboardingModal.tsx').then((m) => ({ default: m.OnboardingModal }))
+);
+const PacksOfflineView = lazy(() =>
+  import('./components/PacksOfflineView.tsx').then((m) => ({ default: m.PacksOfflineView }))
+);
+const QuickLauncherModal = lazy(() =>
+  import('./components/QuickLauncherModal.tsx').then((m) => ({ default: m.QuickLauncherModal }))
+);
+const QuizStudioModal = lazy(() =>
+  import('./components/QuizStudioModal.tsx').then((m) => ({ default: m.QuizStudioModal }))
+);
+const RewardsShopView = lazy(() =>
+  import('./components/RewardsShopView.tsx').then((m) => ({ default: m.RewardsShopView }))
+);
+const SettingsBackupModal = lazy(() =>
+  import('./components/SettingsBackupModal.tsx').then((m) => ({ default: m.SettingsBackupModal }))
+);
+const SoloGameArena = lazy(() =>
+  import('./components/SoloGameArena.tsx').then((m) => ({ default: m.SoloGameArena }))
+);
+const StudyNotebookModal = lazy(() =>
+  import('./components/StudyNotebookModal.tsx').then((m) => ({ default: m.StudyNotebookModal }))
+);
+const SummitArena = lazy(() =>
+  import('./components/SummitArena.tsx').then((m) => ({ default: m.SummitArena }))
+);
+const TournamentArena = lazy(() =>
+  import('./components/TournamentArena.tsx').then((m) => ({ default: m.TournamentArena }))
+);
+const TriviaWordleArena = lazy(() =>
+  import('./components/TriviaWordleArena.tsx').then((m) => ({ default: m.TriviaWordleArena }))
+);
+const TrophyCaseModal = lazy(() =>
+  import('./components/TrophyCaseModal.tsx').then((m) => ({ default: m.TrophyCaseModal }))
+);
+const TrueFalseArena = lazy(() =>
+  import('./components/TrueFalseArena.tsx').then((m) => ({ default: m.TrueFalseArena }))
+);
+const VictoryCardModal = lazy(() =>
+  import('./components/VictoryCardModal.tsx').then((m) => ({ default: m.VictoryCardModal }))
+);
+const VisualBlitzArena = lazy(() =>
+  import('./components/VisualBlitzArena.tsx').then((m) => ({ default: m.VisualBlitzArena }))
+);
+const WagerGauntletArena = lazy(() =>
+  import('./components/WagerGauntletArena.tsx').then((m) => ({ default: m.WagerGauntletArena }))
+);
+const WorldTourArena = lazy(() =>
+  import('./components/WorldTourArena.tsx').then((m) => ({ default: m.WorldTourArena }))
+);
 import {
   ACHIEVEMENTS,
   DAILY_CHECKIN_REWARDS,
@@ -85,6 +165,8 @@ import {
   getOfflineQuestionPool,
   hasPendingCloudSync,
   incrementConnectionsWins,
+  incrementPomodoroSessions,
+  incrementWordleWins,
   loadAppSettings,
   loadCategoryStats,
   loadChronologyBestScore,
@@ -97,15 +179,22 @@ import {
   loadMysteryBestScore,
   loadOfflinePacksMap,
   loadPinnedModes,
+  loadPomodoroSessions,
+  loadSpireBestFloor,
+  loadSrsMap,
   loadStreakFreezeCount,
+  loadStudyHeatmap,
+  loadTrueFalseBestScore,
   loadVisualBlitzBestScore,
   loadWagerBestChips,
   loadWeeklyGoalState,
+  loadWordleWins,
   loadWorldTourStarsMap,
   loadWrongAnswers,
   markPendingCloudSync,
   recordCategoryOutcome,
   recordMatchHistory,
+  recordStudyHeatmapActivity,
   recordWrongAnswer,
   removeOfflinePack,
   removeWrongAnswer,
@@ -118,7 +207,9 @@ import {
   saveMysteryBestScore,
   saveOfflinePack,
   savePinnedModes,
+  saveSpireBestFloor,
   saveStreakFreezeCount,
+  saveTrueFalseBestScore,
   saveVisualBlitzBestScore,
   saveWagerBestChips,
   saveWorldTourStageStars,
@@ -147,6 +238,7 @@ import type {
   RewardDefinition,
   SeasonPassTier,
   StudioThemeId,
+  StudyHeatmapMap,
   UserProfileData,
   WeeklyGoalState,
   WrongAnswerRecord,
@@ -171,6 +263,9 @@ type AppTab =
   | 'chronology'
   | 'connections'
   | 'triathlon'
+  | 'spire'
+  | 'truefalse'
+  | 'wordle'
   | 'multiplayer'
   | 'packs'
   | 'leaderboard'
@@ -234,6 +329,13 @@ export default function App() {
   const [triathlonRecord, setTriathlonRecord] = useState<DailyTriathlonRecord>(() =>
     loadDailyTriathlonRecord()
   );
+  const [spireBestFloor, setSpireBestFloor] = useState<number>(() => loadSpireBestFloor());
+  const [trueFalseBestScore, setTrueFalseBestScore] = useState<number>(() =>
+    loadTrueFalseBestScore()
+  );
+  const [wordleWins, setWordleWins] = useState<number>(() => loadWordleWins());
+  const [studyHeatmap, setStudyHeatmap] = useState<StudyHeatmapMap>(() => loadStudyHeatmap());
+  const [pomodoroSessions, setPomodoroSessions] = useState<number>(() => loadPomodoroSessions());
   const [pinnedModeIds, setPinnedModeIds] = useState<string[]>(() => loadPinnedModes());
   const [packsInitialAiMode, setPacksInitialAiMode] = useState<'topic' | 'notes'>('topic');
 
@@ -255,6 +357,21 @@ export default function App() {
   );
   const [showStudyModal, setShowStudyModal] = useState(false);
   const [showTrophyModal, setShowTrophyModal] = useState(false);
+  const [showLegalModal, setShowLegalModal] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const done = window.localStorage.getItem('millionaire_onboarding_done_v1');
+      if (done) return false;
+      const initial = loadLocalProfile();
+      return initial.gamesPlayed === 0 && !urlRoomCode && !urlGhostCode;
+    } catch {
+      return false;
+    }
+  });
+  const [pendingExit, setPendingExit] = useState<{ modeName: string; action: () => void } | null>(
+    null
+  );
   const [achievementToast, setAchievementToast] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced'>('idle');
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -637,6 +754,7 @@ export default function App() {
 
   const handleFlashcardReviewed = useCallback(() => {
     setDailyQuests(updateDailyQuestProgress('flashcard_reviews', 1, 'add'));
+    setStudyHeatmap(recordStudyHeatmapActivity(1));
     persistProfile((prev) => ({
       ...prev,
       seasonXp: (prev.seasonXp ?? 0) + 10,
@@ -771,6 +889,7 @@ export default function App() {
     (question: Question, isCorrect: boolean, chosenIndex: number) => {
       setCategoryStats(recordCategoryOutcome(question.category, isCorrect));
       setWeeklyGoal(addWeeklyGoalProgress(1));
+      setStudyHeatmap(recordStudyHeatmapActivity(1));
       if (isCorrect) {
         setDailyQuests(updateDailyQuestProgress('correct_answers', 1, 'add'));
       }
@@ -1556,8 +1675,179 @@ export default function App() {
     setVisualBlitzBestScore(loadVisualBlitzBestScore());
     setStreakFreezes(loadStreakFreezeCount());
     setWeeklyGoal(loadWeeklyGoalState());
+    setSpireBestFloor(loadSpireBestFloor());
+    setTrueFalseBestScore(loadTrueFalseBestScore());
+    setWordleWins(loadWordleWins());
+    setStudyHeatmap(loadStudyHeatmap());
+    setPomodoroSessions(loadPomodoroSessions());
     showToast(lang === 'vi' ? 'Đã khôi phục toàn bộ dữ liệu Offline!' : 'Offline backup restored!');
   }, [lang, showToast]);
+
+  const handleCompleteSpire = useCallback(
+    (result: {
+      floorsCleared: number;
+      score: number;
+      goldEarned: number;
+      xpEarned: number;
+      relicsCount: number;
+      correctCount: number;
+      totalAnswered: number;
+      victory: boolean;
+    }) => {
+      setSpireBestFloor(saveSpireBestFloor(result.floorsCleared));
+      setStudyHeatmap(recordStudyHeatmapActivity(Math.max(1, result.totalAnswered)));
+      setWeeklyGoal(addWeeklyGoalProgress(Math.max(1, result.totalAnswered)));
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.victory ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'spire',
+          score: result.score,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalAnswered),
+          avgResponseSec: 0,
+          result: result.victory ? 'win' : result.floorsCleared >= 5 ? 'completed' : 'loss',
+          detail: `Floor ${result.floorsCleared}/10 · ${result.relicsCount} Relics`,
+        })
+      );
+      contributeClanPoints(Math.max(50, Math.round(result.score / 25)));
+      showToast(
+        lang === 'vi'
+          ? `Tháp Tri Thức: Tầng ${result.floorsCleared}/10 · +${result.goldEarned} Gold`
+          : `Knowledge Spire: Floor ${result.floorsCleared}/10 · +${result.goldEarned} Gold`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleCompleteTrueFalse = useCallback(
+    (result: {
+      variant: '1p' | '2p';
+      score: number;
+      correctCount: number;
+      totalRounds: number;
+      goldEarned: number;
+      xpEarned: number;
+      detail: string;
+    }) => {
+      if (result.variant === '1p') {
+        setTrueFalseBestScore(saveTrueFalseBestScore(result.score));
+      }
+      setStudyHeatmap(recordStudyHeatmapActivity(Math.max(1, result.totalRounds)));
+      setWeeklyGoal(addWeeklyGoalProgress(Math.max(1, result.totalRounds)));
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins:
+          result.variant === '2p' || result.correctCount >= 8 ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'truefalse',
+          score: result.score,
+          goldEarned: result.goldEarned,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalRounds),
+          avgResponseSec: 0,
+          result: result.variant === '2p' || result.correctCount >= 8 ? 'win' : 'completed',
+          detail: result.detail,
+        })
+      );
+      contributeClanPoints(Math.max(40, Math.round(result.score / 20)));
+      showToast(
+        lang === 'vi'
+          ? `Thật Hay Giả: +${result.goldEarned} Gold · +${result.xpEarned} XP`
+          : `True or False: +${result.goldEarned} Gold · +${result.xpEarned} XP`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleCompleteWordle = useCallback(
+    (result: {
+      word: string;
+      won: boolean;
+      attempts: number;
+      cluesUsed: number;
+      goldEarned: number;
+      xpEarned: number;
+    }) => {
+      if (result.won) {
+        setWordleWins(incrementWordleWins());
+      }
+      setStudyHeatmap(recordStudyHeatmapActivity(result.won ? 3 : 1));
+      setWeeklyGoal(addWeeklyGoalProgress(1));
+      persistProfile((prev) => ({
+        ...prev,
+        goldCoins: prev.goldCoins + result.goldEarned,
+        seasonXp: (prev.seasonXp ?? 0) + result.xpEarned,
+        gamesPlayed: prev.gamesPlayed + 1,
+        totalWins: result.won ? prev.totalWins + 1 : prev.totalWins,
+      }));
+      setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
+      setMatchHistory(
+        recordMatchHistory({
+          mode: 'wordle',
+          score: result.won ? (7 - result.attempts) * 200 : 100,
+          goldEarned: result.goldEarned,
+          correctCount: result.won ? 1 : 0,
+          totalQuestions: 1,
+          avgResponseSec: 0,
+          result: result.won ? 'win' : 'loss',
+          detail: `${result.word} · ${result.attempts}/6`,
+        })
+      );
+      contributeClanPoints(result.won ? 70 : 20);
+      showToast(
+        lang === 'vi'
+          ? `Giải Mã "${result.word}": +${result.goldEarned} Gold`
+          : `Wordle "${result.word}": +${result.goldEarned} Gold`
+      );
+    },
+    [lang, persistProfile, contributeClanPoints, showToast]
+  );
+
+  const handleCompletePomodoroSession = useCallback(() => {
+    const nextSessions = incrementPomodoroSessions();
+    setPomodoroSessions(nextSessions);
+    setStudyHeatmap(recordStudyHeatmapActivity(5));
+    persistProfile((prev) => ({
+      ...prev,
+      goldCoins: prev.goldCoins + 60,
+      seasonXp: (prev.seasonXp ?? 0) + 35,
+    }));
+    showToast(
+      lang === 'vi'
+        ? `Hoàn thành phiên Pomodoro #${nextSessions}! +60 Gold · +35 XP`
+        : `Pomodoro session #${nextSessions} complete! +60 Gold · +35 XP`
+    );
+  }, [lang, persistProfile, showToast]);
+
+  const dueSrsCount = useMemo(() => {
+    const srsMap = loadSrsMap();
+    const now = Date.now();
+    let due = 0;
+    const seen = new Set<string>();
+    for (const item of wrongAnswers) {
+      seen.add(item.question.id);
+      const st = srsMap[item.question.id];
+      if (!st || st.nextReviewAt <= now) due += 1;
+    }
+    for (const [qid, st] of Object.entries(srsMap)) {
+      if (!seen.has(qid) && st.nextReviewAt <= now) due += 1;
+    }
+    return due;
+  }, [wrongAnswers, studyHeatmap]);
 
   const handleCompleteJeopardy = useCallback(
     (result: {
@@ -1978,7 +2268,123 @@ export default function App() {
     { id: 'rewards', label: t.navRewards, icon: <Gift className="w-5 h-5" /> },
   ];
 
+  const guardedModeLabel = useCallback(
+    (tab: AppTab): string | null => {
+      if (tab === 'play') {
+        return lang === 'vi'
+          ? 'Ghế Nóng 15 Câu'
+          : lang === 'ja'
+            ? '15問ホットシート'
+            : lang === 'es'
+              ? 'Silla Caliente 15 Niveles'
+              : '15-Level Hot Seat';
+      }
+      if (tab === 'exam') {
+        return lang === 'vi'
+          ? 'Phòng Thi Thử'
+          : lang === 'ja'
+            ? '模擬試験ホール'
+            : lang === 'es'
+              ? 'Examen Simulado'
+              : 'Mock Exam Hall';
+      }
+      if (tab === 'spire') {
+        return lang === 'vi'
+          ? 'Tháp Tri Thức 10 Tầng'
+          : lang === 'ja'
+            ? '知識の塔（10階）'
+            : lang === 'es'
+              ? 'Torre del Saber'
+              : 'Knowledge Spire';
+      }
+      return null;
+    },
+    [lang]
+  );
+
+  const requestLeaveCurrentRun = useCallback(
+    (action: () => void) => {
+      const label = guardedModeLabel(activeTab);
+      if (label) {
+        setPendingExit({ modeName: label, action });
+      } else {
+        action();
+      }
+    },
+    [activeTab, guardedModeLabel]
+  );
+
+  const handleNavSwitch = useCallback(
+    (targetTab: AppTab) => {
+      if (targetTab === activeTab) return;
+      requestLeaveCurrentRun(() => {
+        voiceNarrator.stop();
+        soundEngine.stopTensionMusic();
+        setActiveGhost(null);
+        setActiveTab(targetTab);
+      });
+    },
+    [activeTab, requestLeaveCurrentRun]
+  );
+
+  const handleOnboardingSkip = useCallback(() => {
+    try {
+      window.localStorage.setItem('millionaire_onboarding_done_v1', '1');
+    } catch {
+      // Ignore storage errors in private mode
+    }
+    setShowOnboarding(false);
+  }, []);
+
+  const handleOnboardingComplete = useCallback(
+    (displayName: string, track: OnboardingTrack) => {
+      try {
+        window.localStorage.setItem('millionaire_onboarding_done_v1', '1');
+      } catch {
+        // Ignore storage errors
+      }
+      if (displayName.length >= 2) {
+        persistProfile((prev) => ({
+          ...prev,
+          displayName: displayName.slice(0, 32),
+        }));
+      }
+      setShowOnboarding(false);
+      soundEngine.playSelect();
+      if (track === 'classic') {
+        handleStartSoloRun('all');
+      } else if (track === 'quick') {
+        setPlayRunKey((k) => k + 1);
+        setActiveTab('truefalse');
+      } else {
+        setPlayRunKey((k) => k + 1);
+        setActiveTab('exam');
+      }
+    },
+    [persistProfile, handleStartSoloRun]
+  );
+
   const activeTheme = STUDIO_THEMES[profile.equippedTheme ?? 'classic_gold'] ?? STUDIO_THEMES.classic_gold;
+  const isArenaFullscreen =
+    activeTab !== 'home' &&
+    activeTab !== 'packs' &&
+    activeTab !== 'leaderboard' &&
+    activeTab !== 'rewards';
+
+  const lazyFallback = (
+    <div className="mx-auto flex min-h-[55vh] max-w-4xl flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+      <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#E5B84B]/25 border-t-[#E5B84B]" />
+      <p className="text-xs font-semibold tracking-wide text-slate-300">
+        {lang === 'vi'
+          ? 'Đang mở sân khấu...'
+          : lang === 'ja'
+            ? 'ステージを読み込み中...'
+            : lang === 'es'
+              ? 'Cargando arena...'
+              : 'Loading arena...'}
+      </p>
+    </div>
+  );
 
   return (
     <ErrorBoundary>
@@ -1991,7 +2397,7 @@ export default function App() {
           <div className="mx-auto max-w-6xl h-full px-4 flex items-center justify-between gap-8">
             {/* Zone 1: Single-line Brand Wordmark */}
             <button
-              onClick={() => setActiveTab('home')}
+              onClick={() => handleNavSwitch('home')}
               className="font-display text-base sm:text-lg font-extrabold tracking-tight text-white hover:text-[#F2C964] transition-colors whitespace-nowrap shrink-0"
             >
               {t.brandName}
@@ -2004,7 +2410,7 @@ export default function App() {
                 return (
                   <button
                     key={item.id}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => handleNavSwitch(item.id)}
                     className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                       isActive
                         ? 'text-[#F2C964] border-[#E5B84B]'
@@ -2020,7 +2426,11 @@ export default function App() {
             {/* Zone 3: 1 Primary CTA Action */}
             <div className="flex items-center shrink-0">
               <button
-                onClick={() => handleStartSoloRun('all')}
+                onClick={() =>
+                  requestLeaveCurrentRun(() => {
+                    handleStartSoloRun('all');
+                  })
+                }
                 className="min-h-[40px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] transition-colors whitespace-nowrap shrink-0"
               >
                 {t.playNow}
@@ -2031,6 +2441,7 @@ export default function App() {
 
         {/* Main View Area */}
         <main className="flex-1">
+          <Suspense fallback={lazyFallback}>
           {activeTab === 'home' && (
             <HomeDashboard
               lang={lang}
@@ -2059,6 +2470,12 @@ export default function App() {
               chronologyBestScore={chronologyBestScore}
               connectionsWins={connectionsWins}
               triathlonRecord={triathlonRecord}
+              spireBestFloor={spireBestFloor}
+              trueFalseBestScore={trueFalseBestScore}
+              wordleWins={wordleWins}
+              studyHeatmap={studyHeatmap}
+              dueSrsCount={dueSrsCount}
+              pomodoroSessions={pomodoroSessions}
               pinnedModeIds={pinnedModeIds}
               dailyQuests={dailyQuests}
               syncStatus={syncStatus}
@@ -2141,6 +2558,21 @@ export default function App() {
                 setPlayRunKey((k) => k + 1);
                 setActiveTab('triathlon');
               }}
+              onStartSpire={() => {
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('spire');
+              }}
+              onStartTrueFalse={() => {
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('truefalse');
+              }}
+              onStartWordle={() => {
+                soundEngine.playClick();
+                setPlayRunKey((k) => k + 1);
+                setActiveTab('wordle');
+              }}
               onOpenAudioFlashcards={() => handleOpenAudioFlashcards()}
               onOpenQuickLauncher={() => setShowQuickLauncher(true)}
               onOpenSettingsBackup={() => setShowSettingsBackup(true)}
@@ -2212,12 +2644,14 @@ export default function App() {
               onConsumeItem={handleConsumeItem}
               onQuestionResult={handleQuestionResult}
               onFinishRun={handleFinishSoloRun}
-              onExit={() => {
-                voiceNarrator.stop();
-                soundEngine.stopTensionMusic();
-                setActiveGhost(null);
-                setActiveTab('home');
-              }}
+              onExit={() =>
+                requestLeaveCurrentRun(() => {
+                  voiceNarrator.stop();
+                  soundEngine.stopTensionMusic();
+                  setActiveGhost(null);
+                  setActiveTab('home');
+                })
+              }
             />
           )}
 
@@ -2394,10 +2828,12 @@ export default function App() {
               liteMode={liteMode}
               onQuestionResult={handleQuestionResult}
               onComplete={handleCompleteMockExam}
-              onExit={() => {
-                voiceNarrator.stop();
-                setActiveTab('home');
-              }}
+              onExit={() =>
+                requestLeaveCurrentRun(() => {
+                  voiceNarrator.stop();
+                  setActiveTab('home');
+                })
+              }
             />
           )}
 
@@ -2471,6 +2907,48 @@ export default function App() {
               lang={lang}
               todayRecord={triathlonRecord}
               onComplete={handleCompleteTriathlon}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'spire' && (
+            <KnowledgeSpireArena
+              key={`spire-${playRunKey}`}
+              lang={lang}
+              questionPool={getOfflineQuestionPool('all')}
+              bestFloor={spireBestFloor}
+              onComplete={handleCompleteSpire}
+              onExit={() =>
+                requestLeaveCurrentRun(() => {
+                  voiceNarrator.stop();
+                  setActiveTab('home');
+                })
+              }
+            />
+          )}
+
+          {activeTab === 'truefalse' && (
+            <TrueFalseArena
+              key={`tf-${playRunKey}`}
+              lang={lang}
+              bestScore={trueFalseBestScore}
+              onComplete={handleCompleteTrueFalse}
+              onExit={() => {
+                voiceNarrator.stop();
+                setActiveTab('home');
+              }}
+            />
+          )}
+
+          {activeTab === 'wordle' && (
+            <TriviaWordleArena
+              key={`wordle-${playRunKey}`}
+              lang={lang}
+              totalWins={wordleWins}
+              onComplete={handleCompleteWordle}
               onExit={() => {
                 voiceNarrator.stop();
                 setActiveTab('home');
@@ -2557,8 +3035,56 @@ export default function App() {
               onClaimSeasonTier={handleClaimSeasonTier}
             />
           )}
+          </Suspense>
+
+          {activeTab === 'home' && (
+            <footer className="mx-auto mt-10 max-w-6xl border-t border-white/10 px-4 py-6 text-xs text-slate-400">
+              <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+                <div className="flex items-center gap-2">
+                  <span className="font-display font-bold text-slate-200">{t.brandName}</span>
+                  <span className="text-slate-600">·</span>
+                  <span className="font-mono text-[11px] text-slate-400">v2.0 PWA</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowOnboarding(true)}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 text-slate-300 hover:text-[#F2C964] transition-colors"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>
+                      {lang === 'vi'
+                        ? 'Hướng dẫn nhanh'
+                        : lang === 'ja'
+                          ? 'クイックガイド'
+                          : lang === 'es'
+                            ? 'Guía rápida'
+                            : 'Quick Setup'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowLegalModal(true)}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 text-slate-300 hover:text-[#F2C964] transition-colors"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>
+                      {lang === 'vi'
+                        ? 'Giới thiệu & Quyền riêng tư'
+                        : lang === 'ja'
+                          ? '概要・プライバシー'
+                          : lang === 'es'
+                            ? 'Acerca de y Privacidad'
+                            : 'About & Privacy'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </footer>
+          )}
         </main>
 
+        <Suspense fallback={null}>
         {/* Study Notebook, Flashcard SRS, Hands-Free Audio Study, AI Study Coach & 8-Axis Radar Analytics Modal */}
         {showStudyModal && (
           <StudyNotebookModal
@@ -2635,6 +3161,42 @@ export default function App() {
                   onRun: () => {
                     setPlayRunKey((k) => k + 1);
                     setActiveTab('connections');
+                  },
+                },
+                {
+                  id: 'spire',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Tháp Tri Thức 10 Tầng (Roguelike)' : 'Knowledge Spire (10 Floors)',
+                  subtitle: lang === 'vi' ? 'Chọn Cổ Vật chiến thuật sau mỗi 2 tầng' : 'Draft tactical Relics every 2 floors',
+                  keywords: 'spire tower roguelike relic perks thap tri thuc co vat',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('spire');
+                  },
+                },
+                {
+                  id: 'truefalse',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Thật Hay Giả Siêu Tốc (1P & 2P)' : 'True or False Lightning (1P & 2P)',
+                  subtitle: lang === 'vi' ? 'Phản xạ 6s hoặc Chia đôi màn hình 2P' : '6s Blitz or 2P Split-Screen Duel',
+                  keywords: 'true false myth fact split screen 2p that hay gia dung sai',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('truefalse');
+                  },
+                },
+                {
+                  id: 'wordle',
+                  group: 'mode',
+                  pinnable: true,
+                  title: lang === 'vi' ? 'Giải Mã Từ Khóa Kiến Thức (Wordle)' : 'Trivia Wordle · Keyword Decoder',
+                  subtitle: lang === 'vi' ? 'Đoán từ khóa trong 6 lượt · 3 gợi ý' : 'Crack keywords in 6 tries with clues',
+                  keywords: 'wordle keyword decoder giai ma tu khoa kien thuc',
+                  onRun: () => {
+                    setPlayRunKey((k) => k + 1);
+                    setActiveTab('wordle');
                   },
                 },
                 {
@@ -2861,6 +3423,37 @@ export default function App() {
           />
         )}
 
+        {/* About, Privacy Policy & Release Notes Modal */}
+        {showLegalModal && (
+          <LegalAboutModal lang={lang} onClose={() => setShowLegalModal(false)} />
+        )}
+
+        {/* First-Time 10-Second Welcome Onboarding Modal */}
+        {showOnboarding && (
+          <OnboardingModal
+            lang={lang}
+            initialName={profile.displayName}
+            onChangeLang={handleChangeLang}
+            onComplete={handleOnboardingComplete}
+            onSkip={handleOnboardingSkip}
+          />
+        )}
+        </Suspense>
+
+        {/* In-App Confirmation Guard for Long Runs */}
+        {pendingExit && (
+          <ConfirmExitModal
+            lang={lang}
+            modeName={pendingExit.modeName}
+            onCancel={() => setPendingExit(null)}
+            onConfirm={() => {
+              const fn = pendingExit.action;
+              setPendingExit(null);
+              fn();
+            }}
+          />
+        )}
+
         {/* Achievement Unlock Toast */}
         {achievementToast && (
           <div className="fixed top-20 right-4 z-50 max-w-sm rounded-xl bg-[#132340] border border-[#E5B84B]/60 px-4 py-3 text-xs font-semibold text-[#F2C964] shadow-xl flex items-center gap-2.5">
@@ -2868,6 +3461,19 @@ export default function App() {
             <span>{achievementToast}</span>
           </div>
         )}
+
+        {/* Persistent Collapsible Pomodoro Focus Widget */}
+        <PomodoroFocusBar
+          lang={lang}
+          sessionsCompleted={pomodoroSessions}
+          hideOnMobile={isArenaFullscreen}
+          onCompleteFocusSession={handleCompletePomodoroSession}
+          onQuickLaunchBlitz={handleStartBlitz}
+          onQuickLaunchConnections={() => {
+            setPlayRunKey((k) => k + 1);
+            setActiveTab('connections');
+          }}
+        />
 
         {/* Mobile Fixed Bottom Navigation Bar (Ergonomic Thumb Zone) */}
         <nav
@@ -2880,7 +3486,7 @@ export default function App() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => handleNavSwitch(item.id)}
                   className={`flex flex-col items-center justify-center min-h-[44px] gap-0.5 transition-colors ${
                     isActive ? 'text-[#F2C964]' : 'text-slate-400 hover:text-slate-200'
                   }`}
@@ -2894,6 +3500,9 @@ export default function App() {
             })}
           </div>
         </nav>
+
+        {/* Non-Intrusive PWA Update Banner */}
+        <PwaUpdateBanner lang={lang} />
 
         {/* Non-Intrusive Offline Connectivity Notice */}
         {!isOnline && (

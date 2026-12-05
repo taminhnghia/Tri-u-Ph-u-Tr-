@@ -67,6 +67,9 @@ const COPY: Record<
       chronology: 'Thang Thứ Hạng',
       connections: 'Kết Nối 4×4',
       triathlon: 'Triathlon Ngày',
+      spire: 'Tháp Tri Thức 10 Tầng',
+      truefalse: 'Thật Hay Giả',
+      wordle: 'Giải Mã Từ Khóa',
     },
   },
   en: {
@@ -103,6 +106,9 @@ const COPY: Record<
       chronology: 'Chronology Ladder',
       connections: 'Connections 4×4',
       triathlon: 'Daily Triathlon',
+      spire: 'Knowledge Spire',
+      truefalse: 'True/False Blitz',
+      wordle: 'Trivia Wordle',
     },
   },
   ja: {
@@ -139,6 +145,9 @@ const COPY: Record<
       chronology: '年代並べ替え',
       connections: 'コネクション4×4',
       triathlon: 'デイリー3連戦',
+      spire: '知識の尖塔10層',
+      truefalse: '超速○×クイズ',
+      wordle: 'キーワード解読',
     },
   },
   es: {
@@ -175,6 +184,9 @@ const COPY: Record<
       chronology: 'Cronología',
       connections: 'Conexiones 4×4',
       triathlon: 'Triatlón Diario',
+      spire: 'Torre del Saber',
+      truefalse: 'Verdad o Falso',
+      wordle: 'Palabra Clave',
     },
   },
 };

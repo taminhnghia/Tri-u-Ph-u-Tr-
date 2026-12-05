@@ -1097,7 +1097,7 @@ export async function publishSharedDeckInCloud(
   if (shareCode.length < 4) throw new Error('Invalid share code.');
 
   const deckRef = doc(db, 'sharedDecks', shareCode);
-  const questions = pack.questions.slice(0, 15).map((q, idx) => ({
+  const questions = pack.questions.slice(0, 30).map((q, idx) => ({
     id: `${shareCode}-q${idx + 1}`,
     category: q.category,
     difficulty: q.difficulty,
@@ -1138,7 +1138,7 @@ export async function fetchSharedDeckFromCloud(shareCodeRaw: string): Promise<Qu
     const rawQs = Array.isArray(data.questions) ? data.questions : [];
     const wrap = (txt: string): Record<Language, string> => ({ vi: txt, en: txt, ja: txt, es: txt });
     const packId = `studio-${shareCode.toLowerCase()}`;
-    const questions: Question[] = rawQs.slice(0, 15).map((rq: Record<string, unknown>, idx: number) => {
+    const questions: Question[] = rawQs.slice(0, 30).map((rq: Record<string, unknown>, idx: number) => {
       const optsRaw = Array.isArray(rq.options) ? rq.options.map((o) => String(o ?? '')) : ['A', 'B', 'C', 'D'];
       while (optsRaw.length < 4) optsRaw.push(`Option ${optsRaw.length + 1}`);
       const four: [string, string, string, string] = [optsRaw[0], optsRaw[1], optsRaw[2], optsRaw[3]];

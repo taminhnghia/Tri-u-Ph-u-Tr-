@@ -322,8 +322,9 @@ service cloud.firestore {
         data.description is string && data.description.size() <= 200 &&
         isValidCategory(data.accentTag) &&
         isValidLang(data.lang) &&
-        data.questionCount is int && data.questionCount >= 5 && data.questionCount <= 15 &&
-        data.questions is list && data.questions.size() >= 5 && data.questions.size() <= 15 &&
+        data.questionCount is int && data.questionCount >= 5 && data.questionCount <= 30 &&
+        data.questions is list && data.questions.size() >= 5 && data.questions.size() <= 30 &&
+        data.questionCount == data.questions.size() &&
         data.questions[0] is map &&
         data.createdAt is timestamp;
     }

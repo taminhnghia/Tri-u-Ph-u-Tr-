@@ -12,6 +12,8 @@ import {
   CheckCircle2,
   Download,
   Upload,
+  FileSpreadsheet,
+  Printer,
 } from 'lucide-react';
 import type {
   DifficultyTier,
@@ -21,6 +23,11 @@ import type {
   QuestionPackFull,
 } from '../types/game.ts';
 import { TRANSLATIONS } from '../data/i18n.ts';
+import {
+  buildSampleCsvTemplate,
+  parseQuestionsFromCsv,
+  printPackAsExamPdf,
+} from '../lib/examPrintExport.ts';
 
 interface QuizStudioModalProps {
   lang: Language;
@@ -120,12 +127,14 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
   });
 
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [publishedCode, setPublishedCode] = useState<string | null>(
     initialPack?.shareCode || null
   );
   const [copied, setCopied] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleExportJson = () => {
     setError(null);
@@ -222,6 +231,71 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
     reader.readAsText(file);
   };
 
+  const handleImportCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result ?? '');
+      const packId = initialPack?.id?.startsWith('studio-')
+        ? initialPack.id
+        : `studio-${Date.now().toString(36)}`;
+      const { questions, skippedRows } = parseQuestionsFromCsv(raw, packId, accentTag);
+      if (questions.length < 1) {
+        setError(
+          lang === 'vi'
+            ? 'Không tìm thấy câu hỏi hợp lệ trong file CSV. Định dạng: Question,A,B,C,D,Correct(A-D),Category,Difficulty,Hint,Explanation'
+            : 'No valid questions found in CSV. Format: Question,A,B,C,D,Correct(A-D),Category,Difficulty,Hint,Explanation'
+        );
+        return;
+      }
+      const mapped: DraftQuestion[] = questions.slice(0, 30).map((q) => ({
+        id: q.id,
+        category: q.category,
+        difficulty: q.difficulty,
+        text: q.text[lang] || q.text.vi,
+        options: [...(q.options[lang] || q.options.vi)] as [string, string, string, string],
+        correctIndex: q.correctIndex,
+        hint: q.hint[lang] || '',
+        explanation: q.explanation[lang] || '',
+      }));
+      // Ensure at least 5 rows in editor
+      while (mapped.length < 5) {
+        mapped.push(createBlankDraft(mapped.length, accentTag));
+      }
+      if (!title.trim()) {
+        setTitle(file.name.replace(/\.csv$/i, '').slice(0, 75));
+      }
+      setDrafts(mapped);
+      setError(null);
+      setInfoMsg(
+        lang === 'vi'
+          ? `Đã nhập ${questions.length} câu hỏi từ CSV${skippedRows > 0 ? ` (bỏ qua ${skippedRows} dòng thiếu dữ liệu)` : ''}.`
+          : `Imported ${questions.length} questions from CSV${skippedRows > 0 ? ` (${skippedRows} incomplete rows skipped)` : ''}.`
+      );
+    };
+    reader.readAsText(file);
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const csv = buildSampleCsvTemplate(lang);
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'quiz-studio-sample.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePrintExamPdf = () => {
+    setError(null);
+    const pack = buildPack();
+    if (!pack) return;
+    printPackAsExamPdf(pack, lang, true);
+  };
+
   const updateDraft = (index: number, patch: Partial<DraftQuestion>) => {
     setDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
   };
@@ -238,7 +312,7 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
   };
 
   const handleAddQuestion = () => {
-    if (drafts.length >= 15) return;
+    if (drafts.length >= 30) return;
     setDrafts((prev) => [...prev, createBlankDraft(prev.length, accentTag)]);
   };
 
@@ -387,7 +461,7 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
             </div>
             <p className="text-xs text-[#94A3B8] mt-0.5">{t.studioSubtitle}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <input
               ref={importInputRef}
               type="file"
@@ -395,6 +469,30 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
               onChange={handleImportJson}
               className="hidden"
             />
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleImportCsv}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => csvInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-300" />
+              <span>{lang === 'vi' ? 'Nhập CSV' : 'Import CSV'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadSampleCsv}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 transition whitespace-nowrap"
+              title={lang === 'vi' ? 'Tải file mẫu CSV để soạn trên Excel / Google Sheets' : 'Download CSV template for Excel / Sheets'}
+            >
+              <Download className="w-3 h-3 text-slate-300" />
+              <span>{lang === 'vi' ? 'Mẫu CSV' : 'CSV Sample'}</span>
+            </button>
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
@@ -410,6 +508,14 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
             >
               <Download className="w-3.5 h-3.5 text-[#F2C964]" />
               <span>{lang === 'vi' ? 'Xuất JSON' : 'Export JSON'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintExamPdf}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/10 hover:bg-amber-400/20 px-3 py-1.5 text-xs font-semibold text-amber-200 transition whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5 text-amber-300" />
+              <span>{lang === 'vi' ? 'In Đề / PDF' : 'Print PDF'}</span>
             </button>
             <button
               type="button"
@@ -576,7 +682,7 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
               </div>
             ))}
 
-            {drafts.length < 15 && (
+            {drafts.length < 30 && (
               <button
                 type="button"
                 onClick={handleAddQuestion}
@@ -584,11 +690,17 @@ export const QuizStudioModal: React.FC<QuizStudioModalProps> = ({
               >
                 <Plus className="w-4 h-4 text-[#F2C964]" />
                 <span>
-                  {t.studioAddQuestion} ({drafts.length}/15)
+                  {t.studioAddQuestion} ({drafts.length}/30)
                 </span>
               </button>
             )}
           </div>
+
+          {infoMsg && (
+            <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-200">
+              {infoMsg}
+            </div>
+          )}
 
           {error && (
             <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2.5 text-sm text-rose-200">

@@ -14,6 +14,7 @@ import type {
   QuestionCategory,
   QuestionPackFull,
   SrsCardState,
+  StudyHeatmapMap,
   StudioThemeId,
   UserProfileData,
   WeeklyGoalState,
@@ -41,6 +42,11 @@ const PINNED_MODES_KEY = 'tpdt_pinned_modes_v1';
 const CHRONOLOGY_BEST_KEY = 'tpdt_chronology_best_v1';
 const CONNECTIONS_WINS_KEY = 'tpdt_connections_wins_v1';
 const TRIATHLON_RECORD_KEY = 'tpdt_triathlon_record_v1';
+const SPIRE_BEST_FLOOR_KEY = 'tpdt_spire_best_floor_v1';
+const TRUEFALSE_BEST_KEY = 'tpdt_truefalse_best_v1';
+const WORDLE_WINS_KEY = 'tpdt_wordle_wins_v1';
+const STUDY_HEATMAP_KEY = 'tpdt_study_heatmap_v1';
+const POMODORO_SESSIONS_KEY = 'tpdt_pomodoro_sessions_v1';
 
 export interface AppSettings {
   soundEnabled: boolean;
@@ -828,7 +834,128 @@ const BACKUP_ALLOWED_KEYS = [
   CHRONOLOGY_BEST_KEY,
   CONNECTIONS_WINS_KEY,
   TRIATHLON_RECORD_KEY,
+  SPIRE_BEST_FLOOR_KEY,
+  TRUEFALSE_BEST_KEY,
+  WORDLE_WINS_KEY,
+  STUDY_HEATMAP_KEY,
+  POMODORO_SESSIONS_KEY,
 ] as const;
+
+// --- Wave 11: Spire, True/False, Wordle, 84-Day Study Heatmap & Pomodoro ---
+
+export function loadSpireBestFloor(): number {
+  try {
+    const raw = Number(localStorage.getItem(SPIRE_BEST_FLOOR_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.min(10, Math.floor(raw)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveSpireBestFloor(floor: number): number {
+  const best = Math.max(loadSpireBestFloor(), Math.min(10, Math.max(0, Math.floor(floor))));
+  try {
+    localStorage.setItem(SPIRE_BEST_FLOOR_KEY, String(best));
+  } catch {
+    // Ignore
+  }
+  return best;
+}
+
+export function loadTrueFalseBestScore(): number {
+  try {
+    const raw = Number(localStorage.getItem(TRUEFALSE_BEST_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveTrueFalseBestScore(score: number): number {
+  const best = Math.max(loadTrueFalseBestScore(), Math.round(score));
+  try {
+    localStorage.setItem(TRUEFALSE_BEST_KEY, String(best));
+  } catch {
+    // Ignore
+  }
+  return best;
+}
+
+export function loadWordleWins(): number {
+  try {
+    const raw = Number(localStorage.getItem(WORDLE_WINS_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function incrementWordleWins(): number {
+  const next = loadWordleWins() + 1;
+  try {
+    localStorage.setItem(WORDLE_WINS_KEY, String(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
+
+export function loadStudyHeatmap(): StudyHeatmapMap {
+  try {
+    const raw = localStorage.getItem(STUDY_HEATMAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: StudyHeatmapMap = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        clean[k] = Math.min(999, Math.round(v));
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function recordStudyHeatmapActivity(delta = 1): StudyHeatmapMap {
+  const today = getTodayUtcDateKey();
+  const prev = loadStudyHeatmap();
+  const next: StudyHeatmapMap = {
+    ...prev,
+    [today]: Math.min(999, (prev[today] ?? 0) + Math.max(1, Math.round(delta))),
+  };
+  // Keep latest 100 days to stay compact
+  const sortedKeys = Object.keys(next).sort();
+  if (sortedKeys.length > 100) {
+    const drop = sortedKeys.slice(0, sortedKeys.length - 100);
+    for (const k of drop) delete next[k];
+  }
+  try {
+    localStorage.setItem(STUDY_HEATMAP_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
+
+export function loadPomodoroSessions(): number {
+  try {
+    const raw = Number(localStorage.getItem(POMODORO_SESSIONS_KEY));
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function incrementPomodoroSessions(): number {
+  const next = loadPomodoroSessions() + 1;
+  try {
+    localStorage.setItem(POMODORO_SESSIONS_KEY, String(next));
+  } catch {
+    // Ignore
+  }
+  return next;
+}
 
 export interface BackupImportResult {
   ok: boolean;

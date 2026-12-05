@@ -13,6 +13,7 @@ import {
   Loader2,
   PenTool,
   Play,
+  Printer,
   Search,
   Sparkles,
   Trash2,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { TRANSLATIONS } from '../data/i18n.ts';
 import { QUESTION_PACKS_META } from '../data/questions.ts';
+import { printPackAsExamPdf } from '../lib/examPrintExport.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import type {
   CommunityDeckSummary,
@@ -909,6 +911,18 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
                         {lang === 'vi' ? 'Nghe Ôn' : 'Audio'}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        printPackAsExamPdf(offlinePacks[pack.id], lang, true);
+                      }}
+                      className="min-h-[44px] px-3 rounded-xl border border-amber-400/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                      title={lang === 'vi' ? 'In đề thi giấy / Lưu PDF kèm đáp án' : 'Print Exam Sheet / Save PDF with Answer Key'}
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'In PDF' : 'PDF'}</span>
+                    </button>
                     {(isAi || isStudio) && (
                       <button
                         onClick={() => onOpenStudio(offlinePacks[pack.id])}

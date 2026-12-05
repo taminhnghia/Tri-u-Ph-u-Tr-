@@ -5,6 +5,7 @@ import {
   BookOpenCheck,
   Brain,
   CalendarCheck,
+  Castle,
   Check,
   CheckCircle2,
   Cloud,
@@ -24,6 +25,7 @@ import {
   Headphones,
   History,
   Infinity as InfinityIcon,
+  KeyRound,
   ListOrdered,
   Loader2,
   LogOut,
@@ -71,6 +73,7 @@ import { ALL_QUESTIONS, ASSETS, QUESTION_PACKS_META } from '../data/questions.ts
 import { usePWAInstall } from '../hooks/usePWAInstall.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import { voiceNarrator } from '../lib/voiceNarrator.ts';
+import { StudyHeatmapCard } from './StudyHeatmapCard.tsx';
 import type {
   DailyQuestDefinition,
   DailyQuestState,
@@ -78,6 +81,7 @@ import type {
   Language,
   McPersona,
   QuestionCategory,
+  StudyHeatmapMap,
   UserProfileData,
   WeeklyGoalState,
 } from '../types/game.ts';
@@ -109,6 +113,12 @@ interface HomeDashboardProps {
   chronologyBestScore: number;
   connectionsWins: number;
   triathlonRecord: DailyTriathlonRecord;
+  spireBestFloor: number;
+  trueFalseBestScore: number;
+  wordleWins: number;
+  studyHeatmap: StudyHeatmapMap;
+  dueSrsCount: number;
+  pomodoroSessions: number;
   pinnedModeIds: string[];
   dailyQuests: DailyQuestState;
   syncStatus: 'idle' | 'syncing' | 'synced';
@@ -131,6 +141,9 @@ interface HomeDashboardProps {
   onStartChronology: () => void;
   onStartConnections: () => void;
   onStartTriathlon: () => void;
+  onStartSpire: () => void;
+  onStartTrueFalse: () => void;
+  onStartWordle: () => void;
   onOpenAudioFlashcards: () => void;
   onOpenQuickLauncher: () => void;
   onOpenSettingsBackup: () => void;
@@ -197,6 +210,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   chronologyBestScore,
   connectionsWins,
   triathlonRecord,
+  spireBestFloor,
+  trueFalseBestScore,
+  wordleWins,
+  studyHeatmap,
+  dueSrsCount,
+  pomodoroSessions,
   pinnedModeIds,
   dailyQuests,
   syncStatus,
@@ -219,6 +238,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onStartChronology,
   onStartConnections,
   onStartTriathlon,
+  onStartSpire,
+  onStartTrueFalse,
+  onStartWordle,
   onOpenAudioFlashcards,
   onOpenQuickLauncher,
   onOpenSettingsBackup,
@@ -916,7 +938,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   : lang === 'es'
                     ? 'Arena Solo'
                     : 'Solo Arena',
-            count: 9,
+            count: 11,
           },
           {
             id: 'party',
@@ -928,7 +950,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   : lang === 'es'
                     ? 'Grupo y Online'
                     : 'Party & Online',
-            count: 6,
+            count: 7,
           },
           {
             id: 'campaign',
@@ -1251,8 +1273,114 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             onLaunch: onStartConnections,
             keywords: 'connections 4x4 grid mang luoi ket noi 16 o chu nhom kien thuc',
           },
+          {
+            id: 'spire',
+            tab: 'solo',
+            accentBorder: 'border-amber-400/50',
+            bgClass: 'bg-[#11203B]',
+            tagColor: 'text-amber-300',
+            btnClass: 'bg-gradient-to-r from-amber-400 to-yellow-300 text-[#060D1C] hover:brightness-110',
+            icon: <Castle className="w-4 h-4" />,
+            tag:
+              lang === 'vi'
+                ? 'Roguelike 10 Tầng · Chọn Cổ Vật Chiến Thuật'
+                : '10-Floor Roguelike · Draft Tactical Relics',
+            stat: (
+              <span className="font-mono-num text-slate-300">
+                <strong className="text-amber-300">{spireBestFloor}/10</strong>
+              </span>
+            ),
+            title:
+              lang === 'vi'
+                ? 'Tháp Tri Thức 10 Tầng (Roguelike)'
+                : lang === 'ja'
+                  ? '知識の尖塔 10層（ローグライク）'
+                  : lang === 'es'
+                    ? 'Torre del Saber · 10 Pisos'
+                    : 'Knowledge Spire · 10 Floors',
+            desc:
+              lang === 'vi'
+                ? 'Leo 10 tầng câu hỏi tăng độ khó với 2 tim sinh tồn. Sau mỗi 2 tầng chọn 1 trong 3 Cổ Vật (+6s, Khiên miễn tử, Loại 1 đáp án, ×2 điểm).'
+                : 'Climb 10 escalating floors with 2 hearts. After every 2 floors, draft 1 of 3 tactical Relics (+6s, Aegis Shield, Auto-Trim, ×2 multiplier).',
+            footerNote: '8 Relics · 2 Hearts · Escalating Tiers',
+            ctaLabel: lang === 'vi' ? 'Leo Tháp Ngay' : 'Climb Spire',
+            ctaIcon: <Castle className="w-3.5 h-3.5" />,
+            onLaunch: onStartSpire,
+            keywords: 'spire roguelike tower relic perks thap tri thuc 10 tang co vat',
+          },
+          {
+            id: 'wordle',
+            tab: 'solo',
+            accentBorder: 'border-emerald-400/45',
+            bgClass: 'bg-[#0E1A30]',
+            tagColor: 'text-emerald-300',
+            btnClass: 'bg-emerald-400 text-[#060D1C] hover:bg-emerald-300',
+            icon: <KeyRound className="w-4 h-4" />,
+            tag:
+              lang === 'vi'
+                ? '6 Lượt Đoán · 3 Gợi Ý Kiến Thức · 100% Offline'
+                : '6 Tries · 3 Progressive Clues · 100% Offline',
+            stat: (
+              <span className="font-mono-num text-slate-300">
+                <strong className="text-emerald-300">{wordleWins}</strong>{' '}
+                {lang === 'vi' ? 'từ' : 'solved'}
+              </span>
+            ),
+            title:
+              lang === 'vi'
+                ? 'Giải Mã Từ Khóa Kiến Thức (Wordle)'
+                : lang === 'ja'
+                  ? '知識キーワード解読 (Wordle)'
+                  : lang === 'es'
+                    ? 'Decodificador de Palabras Clave'
+                    : 'Trivia Wordle · Keyword Decoder',
+            desc:
+              lang === 'vi'
+                ? 'Đoán từ khóa khoa học, lịch sử, địa lý trong 6 lượt với bảng màu xanh/vàng/xám trực quan, bàn phím ảo & từ khóa hàng ngày.'
+                : 'Crack science, history & geography keywords in 6 tries with classic green/amber letter feedback, clues & daily puzzle.',
+            footerNote: '14 Curated Keywords · Daily Seed',
+            ctaLabel: lang === 'vi' ? 'Giải Mã Từ' : 'Decode Word',
+            ctaIcon: <KeyRound className="w-3.5 h-3.5" />,
+            onLaunch: onStartWordle,
+            keywords: 'wordle keyword decoder giai ma tu khoa kien thuc chu cai',
+          },
 
           // TAB 2: PARTY & ONLINE
+          {
+            id: 'truefalse',
+            tab: 'party',
+            accentBorder: 'border-cyan-400/50',
+            bgClass: 'bg-[#11203B]',
+            tagColor: 'text-cyan-300',
+            btnClass: 'bg-cyan-400 text-[#060D1C] hover:bg-cyan-300',
+            icon: <Zap className="w-4 h-4" />,
+            tag:
+              lang === 'vi'
+                ? '1P Siêu Tốc 6s · 2P Chia Đôi Màn Hình Xoay 180°'
+                : '1P 6s Blitz · 2P Rotated 180° Split-Screen',
+            stat: (
+              <span className="font-mono-num text-slate-300">
+                Best: <strong className="text-cyan-300">{trueFalseBestScore.toLocaleString()}</strong>
+              </span>
+            ),
+            title:
+              lang === 'vi'
+                ? 'Thật Hay Giả Siêu Tốc (1P & 2P)'
+                : lang === 'ja'
+                  ? '超速○×クイズ（1P＆2P画面分割）'
+                  : lang === 'es'
+                    ? 'Verdadero o Falso (1P y 2P)'
+                    : 'True or False Lightning (1P & 2P)',
+            desc:
+              lang === 'vi'
+                ? 'Phá tan 24 lầm tưởng khoa học & lịch sử với 2 nút ĐÚNG/SAI siêu nhạy. Hỗ trợ thi đơn 6 giây hoặc chia đôi màn hình đấu đối kháng 2 người!'
+                : 'Bust 24 science & history myths with rapid 2-button TRUE/FALSE reflexes. Play 1P 6-second Blitz or face-to-face 2P Split-Screen!',
+            footerNote: '24 Myth-vs-Fact · First to 7 Duel',
+            ctaLabel: lang === 'vi' ? 'Đấu Đúng/Sai' : 'Play True/False',
+            ctaIcon: <Zap className="w-3.5 h-3.5" />,
+            onLaunch: onStartTrueFalse,
+            keywords: 'true false myth fact split screen 2p that hay gia dung sai chia doi man hinh',
+          },
           {
             id: 'five-clue-mystery',
             tab: 'party',
@@ -2021,6 +2149,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </section>
         );
       })()}
+
+      {/* 12-Week Study Heatmap + Due SRS Shortcut */}
+      <StudyHeatmapCard
+        lang={lang}
+        heatmap={studyHeatmap}
+        dueSrsCount={dueSrsCount}
+        pomodoroSessions={pomodoroSessions}
+        onOpenFlashcards={onOpenAudioFlashcards}
+      />
 
       {/* Daily Quests + Season Pass Quick Strip */}
       <section className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-6 space-y-5">

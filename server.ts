@@ -884,9 +884,66 @@ function getNextSundayMidnightIso(): string {
   return next.toISOString();
 }
 
+function createIpRateLimiter(
+  maxRequests: number,
+  windowMs: number
+): express.RequestHandler {
+  const hits = new Map<string, number[]>();
+  const timer = setInterval(() => {
+    const cutoff = Date.now() - windowMs;
+    for (const [ip, timestamps] of hits.entries()) {
+      const kept = timestamps.filter((t) => t > cutoff);
+      if (kept.length === 0) {
+        hits.delete(ip);
+      } else {
+        hits.set(ip, kept);
+      }
+    }
+  }, Math.max(windowMs, 60_000));
+  if (typeof timer.unref === 'function') timer.unref();
+
+  return (req, res, next) => {
+    const rawForwarded = req.headers['x-forwarded-for'];
+    const forwardedIp =
+      typeof rawForwarded === 'string'
+        ? rawForwarded.split(',')[0]?.trim()
+        : Array.isArray(rawForwarded)
+          ? rawForwarded[0]?.trim()
+          : '';
+    const clientIp = forwardedIp || req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const recent = (hits.get(clientIp) ?? []).filter((t) => t > cutoff);
+    if (recent.length >= maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: 'Too many requests. Please wait a moment before trying again.',
+        retryAfterSec,
+      });
+      return;
+    }
+    recent.push(now);
+    hits.set(clientIp, recent);
+    next();
+  };
+}
+
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    next();
+  });
   app.use(express.json({ limit: '512kb' }));
+
+  const aiRateLimiter = createIpRateLimiter(15, 60_000);
+  const writeRateLimiter = createIpRateLimiter(30, 60_000);
+  app.use('/api/ai', aiRateLimiter);
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, activeRooms: rooms.size, sharedDecks: sharedDecksStore.size });
@@ -1114,7 +1171,7 @@ async function startServer() {
   });
 
   // --- Ghost Challenge Async Duel Registry ---
-  app.post('/api/ghosts', (req, res) => {
+  app.post('/api/ghosts', writeRateLimiter, (req, res) => {
     const body = (req.body ?? {}) as {
       creatorName?: unknown;
       creatorClanTag?: unknown;
@@ -1206,7 +1263,7 @@ async function startServer() {
     res.json({ decks: summaries.slice(0, 40) });
   });
 
-  app.post('/api/shared-decks/:code/like', (req, res) => {
+  app.post('/api/shared-decks/:code/like', writeRateLimiter, (req, res) => {
     const code = String(req.params.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
     const entry = sharedDecksStore.get(code);
     if (!entry) {
@@ -1217,7 +1274,7 @@ async function startServer() {
     res.json({ shareCode: code, likes: entry.likes });
   });
 
-  app.post('/api/shared-decks', (req, res) => {
+  app.post('/api/shared-decks', writeRateLimiter, (req, res) => {
     const body = (req.body ?? {}) as {
       pack?: QuestionPackFull;
       requestedCode?: unknown;
@@ -1225,7 +1282,7 @@ async function startServer() {
     };
     const incomingPack = body.pack;
     if (!incomingPack || !Array.isArray(incomingPack.questions) || incomingPack.questions.length < 5) {
-      res.status(400).json({ error: 'Deck must contain between 5 and 15 valid questions.' });
+      res.status(400).json({ error: 'Deck must contain between 5 and 30 valid questions.' });
       return;
     }
 
@@ -1236,7 +1293,7 @@ async function startServer() {
     const shareCode =
       reqCode.length >= 4 && !sharedDecksStore.has(reqCode) ? reqCode : generateRoomCode('QZ');
 
-    const cleanQuestions = incomingPack.questions.slice(0, 15).map((q, idx) => ({
+    const cleanQuestions = incomingPack.questions.slice(0, 30).map((q, idx) => ({
       ...q,
       id: `studio-${shareCode.toLowerCase()}-q${idx + 1}`,
       packId: `studio-${shareCode.toLowerCase()}`,
@@ -1314,7 +1371,7 @@ async function startServer() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 });
 
   server.on('upgrade', (request, socket, head) => {
     const pathname = new URL(request.url || '/', 'http://localhost').pathname;
@@ -1991,8 +2048,19 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        maxAge: '1y',
+        immutable: true,
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('.html') || filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

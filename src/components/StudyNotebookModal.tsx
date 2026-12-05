@@ -772,6 +772,88 @@ export const StudyNotebookModal: React.FC<StudyNotebookModalProps> = ({
                   </div>
                 )}
 
+                {/* Hands-Free Audio Flashcard Study Bar */}
+                {currentCard && (
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (audioAutoPlay) {
+                            stopAudioStudy();
+                          } else {
+                            voiceNarrator.unlockSpeaker();
+                            setAudioAutoPlay(true);
+                          }
+                        }}
+                        className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                          audioAutoPlay
+                            ? 'bg-emerald-400 text-[#060D1C]'
+                            : 'bg-[#060D1C] text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/20'
+                        }`}
+                      >
+                        {audioAutoPlay ? (
+                          <>
+                            <Pause className="h-3.5 w-3.5" />
+                            {lang === 'vi' ? 'Tạm dừng Nghe' : 'Pause Audio'}
+                          </>
+                        ) : (
+                          <>
+                            <Headphones className="h-3.5 w-3.5" />
+                            {lang === 'vi' ? 'Nghe Ôn Rảnh Tay' : 'Hands-Free Audio'}
+                          </>
+                        )}
+                      </button>
+
+                      {audioAutoPlay && (
+                        <button
+                          type="button"
+                          onClick={() => handleSrsRate('good')}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#060D1C] px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-white/10"
+                          title="Skip"
+                        >
+                          <SkipForward className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+
+                      <span className="text-xs text-emerald-200">
+                        {audioAutoPlay
+                          ? audioPhase === 'answer'
+                            ? lang === 'vi'
+                              ? 'Đang đọc đáp án & giải thích...'
+                              : 'Reading answer & explanation...'
+                            : audioCountdown !== null
+                              ? lang === 'vi'
+                                ? `Suy nghĩ (${audioCountdown}s)...`
+                                : `Think (${audioCountdown}s)...`
+                              : lang === 'vi'
+                                ? 'Đang đọc câu hỏi...'
+                                : 'Reading question...'
+                          : lang === 'vi'
+                            ? 'Tự đọc câu hỏi → đếm ngược → lật đáp án'
+                            : 'Auto-read question → pause → flip answer'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 text-[11px]">
+                      {([3, 4, 6] as const).map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setThinkDelaySec(sec)}
+                          className={`font-mono-num rounded-md px-2 py-1 font-bold transition ${
+                            thinkDelaySec === sec
+                              ? 'bg-emerald-400 text-[#060D1C]'
+                              : 'bg-[#060D1C] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {!currentCard ? (
                   <div className="rounded-2xl bg-[#060D1C] border border-white/10 p-8 text-center space-y-4">
                     <Sparkles className="w-8 h-8 text-[#E5B84B] mx-auto" />
