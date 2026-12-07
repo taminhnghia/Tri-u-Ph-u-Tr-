@@ -8,7 +8,7 @@ import {
   STUDIO_THEMES,
   computeSeasonLevel,
 } from '../data/progression.ts';
-import { computeRankTier } from '../data/questions.ts';
+import { computeRankTier } from '../data/catalogMeta.ts';
 import type {
   CategoryMasteryStat,
   Language,

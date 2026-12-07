@@ -329,6 +329,43 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidGhostRun(data) {
+      return data.keys().hasAll([
+          'ghostCode',
+          'creatorId',
+          'creatorName',
+          'creatorClanTag',
+          'questionIds',
+          'steps',
+          'prizeAmount',
+          'levelReached',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ghostCode',
+          'creatorId',
+          'creatorName',
+          'creatorClanTag',
+          'questionIds',
+          'steps',
+          'prizeAmount',
+          'levelReached',
+          'createdAt'
+        ]) &&
+        isValidShareCode(data.ghostCode) &&
+        isValidId(data.creatorId) &&
+        data.creatorId == request.auth.uid &&
+        data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 60 &&
+        data.creatorClanTag is string && data.creatorClanTag.size() <= 8 &&
+        data.questionIds is list && data.questionIds.size() >= 1 && data.questionIds.size() <= 15 &&
+        data.questionIds[0] is string && data.questionIds[0].size() <= 64 &&
+        data.steps is list && data.steps.size() >= 1 && data.steps.size() <= 15 &&
+        data.steps[0] is map &&
+        data.prizeAmount is int && data.prizeAmount >= 0 && data.prizeAmount <= 500000000 &&
+        data.levelReached is int && data.levelReached >= 0 && data.levelReached <= 15 &&
+        data.createdAt is timestamp;
+    }
+
     // --- Collection 1: Private User Profiles & Cloud Backup (/users/{userId}) ---
     function isLegacyUserProfileDoc(data) {
       return !('uid' in data) ||
@@ -583,6 +620,25 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() &&
         isValidShareCode(shareCode) &&
         existing().authorId == request.auth.uid;
+    }
+
+    // --- Collection 6: Persistent Ghost Duel Replays (/ghostRuns/{ghostCode}) ---
+    match /ghostRuns/{ghostCode} {
+      allow get: if isSignedIn() && isValidShareCode(ghostCode);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidShareCode(ghostCode) &&
+        isValidGhostRun(incoming()) &&
+        incoming().ghostCode == ghostCode &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidShareCode(ghostCode) &&
+        existing().creatorId == request.auth.uid;
     }
   }
 }

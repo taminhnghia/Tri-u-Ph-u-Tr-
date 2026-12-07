@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -151,6 +152,45 @@ const socketMeta = new Map<WebSocket, { roomCode: string; playerId: string; isSp
 const quickMatchQueue: QueueEntry[] = [];
 const sharedDecksStore = new Map<string, StoredCommunityDeck>();
 const ghostChallengesStore = new Map<string, GhostChallengeRun>();
+const GHOST_DATA_DIR = path.join(__dirname, '.data');
+const GHOST_DATA_FILE = path.join(GHOST_DATA_DIR, 'ghosts.json');
+
+function loadPersistedGhosts(): void {
+  try {
+    if (!fs.existsSync(GHOST_DATA_FILE)) return;
+    const raw = fs.readFileSync(GHOST_DATA_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return;
+    for (const item of parsed.slice(-300)) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        typeof (item as GhostChallengeRun).code === 'string' &&
+        Array.isArray((item as GhostChallengeRun).questionIds) &&
+        Array.isArray((item as GhostChallengeRun).steps)
+      ) {
+        const g = item as GhostChallengeRun;
+        ghostChallengesStore.set(g.code.toUpperCase(), g);
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load persisted ghost duels:', err);
+  }
+}
+
+function persistGhostsToDisk(): void {
+  try {
+    fs.mkdirSync(GHOST_DATA_DIR, { recursive: true });
+    const payload = JSON.stringify(Array.from(ghostChallengesStore.values()).slice(-300));
+    const tmpPath = `${GHOST_DATA_FILE}.tmp`;
+    fs.writeFileSync(tmpPath, payload, 'utf8');
+    fs.renameSync(tmpPath, GHOST_DATA_FILE);
+  } catch (err) {
+    console.warn('Could not persist ghost duels to disk:', err);
+  }
+}
+
+loadPersistedGhosts();
 
 function seedFeaturedCommunityDecks(): void {
   if (sharedDecksStore.size > 0) return;
@@ -1221,6 +1261,7 @@ async function startServer() {
       if (oldest) ghostChallengesStore.delete(oldest);
     }
     ghostChallengesStore.set(code, ghost);
+    persistGhostsToDisk();
     res.json({ ghost });
   });
 

@@ -138,17 +138,15 @@ import {
 } from './data/achievements.ts';
 import { TRANSLATIONS } from './data/i18n.ts';
 import { STUDIO_THEMES, computeSeasonLevel } from './data/progression.ts';
-import {
-  ALL_QUESTIONS,
-  QUESTION_PACKS_META,
-  buildDaily15QuestionRun,
-} from './data/questions.ts';
+import { ASSETS, QUESTION_PACKS_META } from './data/catalogMeta.ts';
+import { getCachedAllQuestions, loadQuestionBank } from './data/questionBankLoader.ts';
 import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
 import {
   auth,
   contributeClanPointsInCloud,
   createClanInCloud,
   fetchClaimedRewardIds,
+  fetchGhostRunFromCloud,
   fetchSharedDeckFromCloud,
   joinClanInCloud,
   leaveClanInCloud,
@@ -162,6 +160,7 @@ import {
 import {
   addWeeklyGoalProgress,
   claimWeeklyGoalTier,
+  clearRunCheckpoint,
   getOfflineQuestionPool,
   hasPendingCloudSync,
   incrementConnectionsWins,
@@ -180,6 +179,8 @@ import {
   loadOfflinePacksMap,
   loadPinnedModes,
   loadPomodoroSessions,
+  loadRecentModes,
+  loadRunCheckpoint,
   loadSpireBestFloor,
   loadSrsMap,
   loadStreakFreezeCount,
@@ -194,6 +195,7 @@ import {
   markPendingCloudSync,
   recordCategoryOutcome,
   recordMatchHistory,
+  recordRecentMode,
   recordStudyHeatmapActivity,
   recordWrongAnswer,
   removeOfflinePack,
@@ -214,6 +216,7 @@ import {
   saveWagerBestChips,
   saveWorldTourStageStars,
   updateDailyQuestProgress,
+  type ActiveRunCheckpoint,
 } from './lib/offlineStorage.ts';
 import { soundEngine } from './lib/soundEngine.ts';
 import { voiceNarrator } from './lib/voiceNarrator.ts';
@@ -290,6 +293,13 @@ export default function App() {
   const [playMode, setPlayMode] = useState<PlayMode>('solo');
   const [presetQuestions, setPresetQuestions] = useState<Question[] | undefined>(undefined);
   const [activeGhost, setActiveGhost] = useState<GhostChallengeRun | null>(null);
+  const [recentModeIds, setRecentModeIds] = useState<string[]>(() => loadRecentModes());
+  const [savedCheckpoint, setSavedCheckpoint] = useState<ActiveRunCheckpoint | null>(() =>
+    loadRunCheckpoint()
+  );
+  const [activeResumeCheckpoint, setActiveResumeCheckpoint] = useState<ActiveRunCheckpoint | null>(
+    null
+  );
   const [playRunKey, setPlayRunKey] = useState(0);
   const [activePackFilter, setActivePackFilter] = useState<string | 'all'>('all');
   const [selectedCategory, setSelectedCategory] = useState<QuestionCategory | 'all'>('all');
@@ -492,29 +502,88 @@ export default function App() {
     }, 3600);
   }, []);
 
-  // Auto-load Ghost Challenge Duel when opened with ?ghost=CODE
+  // Lazy-load full built-in question bank after initial paint so entry bundle stays lean
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadQuestionBank().then(() => {
+        setOfflinePacks(loadOfflinePacksMap());
+      });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Track recently played modes and refresh mid-run auto-resume checkpoint on return to Home
+  useEffect(() => {
+    if (activeTab === 'home') {
+      setSavedCheckpoint(loadRunCheckpoint());
+      return;
+    }
+    const tabToModeId: Partial<Record<AppTab, string>> = {
+      play: 'solo-classic',
+      blitz: 'blitz-60',
+      visualblitz: 'visual-blitz',
+      boss: 'boss-battle',
+      endless: 'endless-arcade',
+      wager: 'wager-gauntlet',
+      triathlon: 'triathlon',
+      chronology: 'chronology',
+      connections: 'connections',
+      spire: 'spire',
+      wordle: 'wordle',
+      truefalse: 'truefalse',
+      mystery: 'five-clue-mystery',
+      crownwheel: 'crown-wheel',
+      multiplayer: 'online-mc',
+      buzzer: 'buzzer-party',
+      jeopardy: 'jeopardy-5x5',
+      worldtour: 'world-tour',
+      summit: 'summit-arena',
+      tournament: 'millionaire-cup',
+      exam: 'mock-exam',
+    };
+    const mappedId = tabToModeId[activeTab];
+    if (mappedId) {
+      setRecentModeIds(recordRecentMode(mappedId));
+    }
+  }, [activeTab]);
+
+  // Auto-load Ghost Challenge Duel when opened with ?ghost=CODE (server + Firestore cloud fallback)
   useEffect(() => {
     if (!urlGhostCode || !isOnline) return;
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/ghosts/${encodeURIComponent(urlGhostCode)}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as { ghost?: GhostChallengeRun };
-        if (cancelled || !data.ghost) return;
-        const qMap = new Map(ALL_QUESTIONS.map((q) => [q.id, q]));
-        const resolved = data.ghost.questionIds
+        let foundGhost: GhostChallengeRun | null = null;
+        try {
+          const res = await fetch(`/api/ghosts/${encodeURIComponent(urlGhostCode)}`);
+          if (res.ok) {
+            const data = (await res.json()) as { ghost?: GhostChallengeRun };
+            if (data.ghost) foundGhost = data.ghost;
+          }
+        } catch {
+          // Fallback to Firestore cloud backup below
+        }
+        if (!foundGhost && firebaseUser) {
+          foundGhost = await fetchGhostRunFromCloud(urlGhostCode);
+        }
+        if (cancelled || !foundGhost) return;
+
+        const bank = await loadQuestionBank();
+        if (cancelled) return;
+        const qMap = new Map(bank.ALL_QUESTIONS.map((q) => [q.id, q]));
+        const resolved = foundGhost.questionIds
           .map((id) => qMap.get(id))
           .filter((q): q is Question => Boolean(q));
-        setActiveGhost(data.ghost);
-        setPresetQuestions(resolved.length > 0 ? resolved : ALL_QUESTIONS.slice(0, 15));
+        setActiveResumeCheckpoint(null);
+        setActiveGhost(foundGhost);
+        setPresetQuestions(resolved.length > 0 ? resolved : bank.ALL_QUESTIONS.slice(0, 15));
         setPlayMode('solo');
         setPlayRunKey((k) => k + 1);
         setActiveTab('play');
         showToast(
           lang === 'vi'
-            ? `Đấu Bóng với ${data.ghost.creatorName} (${data.ghost.code})`
-            : `Ghost Duel vs ${data.ghost.creatorName} (${data.ghost.code})`
+            ? `Đấu Bóng với ${foundGhost.creatorName} (${foundGhost.code})`
+            : `Ghost Duel vs ${foundGhost.creatorName} (${foundGhost.code})`
         );
       } catch {
         // Ignore ghost fetch failure
@@ -523,7 +592,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [urlGhostCode, isOnline, lang, showToast]);
+  }, [urlGhostCode, isOnline, firebaseUser, lang, showToast]);
 
   const persistProfile = useCallback(
     (updater: (prev: UserProfileData) => UserProfileData) => {
@@ -840,8 +909,13 @@ export default function App() {
     [lang, persistProfile, showToast, weeklyGoal.answeredCount, weeklyGoal.claimedTiers]
   );
 
-  const handleStartSoloRun = useCallback((packId: string | 'all' = 'all') => {
+  const handleStartSoloRun = useCallback(async (packId: string | 'all' = 'all') => {
     soundEngine.playClick();
+    if (getCachedAllQuestions().length === 0) {
+      await loadQuestionBank();
+      setOfflinePacks(loadOfflinePacksMap());
+    }
+    setActiveResumeCheckpoint(null);
     setActiveGhost(null);
     setActivePackFilter(packId);
     setPlayMode('solo');
@@ -852,9 +926,10 @@ export default function App() {
 
   const handleStartDailyChallenge = useCallback(async () => {
     soundEngine.playClick();
+    setActiveResumeCheckpoint(null);
     setActiveGhost(null);
     const todayKey = getTodayUtcDateKey();
-    let dailyQuestions: Question[] = buildDaily15QuestionRun(todayKey);
+    let dailyQuestions: Question[] | null = null;
     if (isOnline) {
       try {
         const res = await fetch('/api/daily');
@@ -868,6 +943,10 @@ export default function App() {
         // Fallback smoothly to deterministic offline daily questions
       }
     }
+    if (!dailyQuestions) {
+      const bank = await loadQuestionBank();
+      dailyQuestions = bank.buildDaily15QuestionRun(todayKey);
+    }
     setPlayMode('daily');
     setPresetQuestions(dailyQuestions);
     setPlayRunKey((k) => k + 1);
@@ -877,6 +956,7 @@ export default function App() {
   const handleStartPracticeMistakes = useCallback(() => {
     if (wrongAnswers.length === 0) return;
     soundEngine.playClick();
+    setActiveResumeCheckpoint(null);
     setActiveGhost(null);
     setShowStudyModal(false);
     setPlayMode('practice');
@@ -884,6 +964,40 @@ export default function App() {
     setPlayRunKey((k) => k + 1);
     setActiveTab('play');
   }, [wrongAnswers]);
+
+  const handleResumeCheckpoint = useCallback(async () => {
+    const cp = loadRunCheckpoint();
+    if (!cp) {
+      setSavedCheckpoint(null);
+      return;
+    }
+    soundEngine.playClick();
+    if (getCachedAllQuestions().length === 0) {
+      await loadQuestionBank();
+      setOfflinePacks(loadOfflinePacksMap());
+    }
+    setActiveGhost(null);
+    setActiveResumeCheckpoint(cp);
+    if (cp.type === 'solo') {
+      setPlayMode(cp.mode);
+      setPresetQuestions(undefined);
+      setPlayRunKey((k) => k + 1);
+      setActiveTab('play');
+    } else if (cp.type === 'exam') {
+      setPlayRunKey((k) => k + 1);
+      setActiveTab('exam');
+    } else if (cp.type === 'spire') {
+      setPlayRunKey((k) => k + 1);
+      setActiveTab('spire');
+    }
+  }, []);
+
+  const handleDiscardCheckpoint = useCallback(() => {
+    soundEngine.playClick();
+    clearRunCheckpoint();
+    setSavedCheckpoint(null);
+    setActiveResumeCheckpoint(null);
+  }, []);
 
   const handleQuestionResult = useCallback(
     (question: Question, isCorrect: boolean, chosenIndex: number) => {
@@ -1235,12 +1349,17 @@ export default function App() {
   );
 
   const handleTrainWeakestCategory = useCallback(
-    (category: QuestionCategory) => {
+    async (category: QuestionCategory) => {
       soundEngine.playClick();
       setShowIqRadarModal(false);
+      setActiveResumeCheckpoint(null);
       setActiveGhost(null);
       const pool = getOfflineQuestionPool('all').filter((q) => q.category === category);
-      const source = pool.length > 0 ? pool : ALL_QUESTIONS.filter((q) => q.category === category);
+      let source = pool;
+      if (source.length === 0) {
+        const bank = await loadQuestionBank();
+        source = bank.ALL_QUESTIONS.filter((q) => q.category === category);
+      }
       const shuffled = [...source].sort(() => Math.random() - 0.5).slice(0, 10);
       setSelectedCategory(category);
       setPlayMode('practice');
@@ -2113,9 +2232,10 @@ export default function App() {
       }
       const meta = QUESTION_PACKS_META.find((p) => p.id === packId);
       if (meta) {
+        const bank = await loadQuestionBank();
         const localFull: QuestionPackFull = {
           ...meta,
-          questions: ALL_QUESTIONS.filter((q) => q.packId === packId),
+          questions: bank.ALL_QUESTIONS.filter((q) => q.packId === packId),
         };
         const nextMap = saveOfflinePack(localFull);
         setOfflinePacks(nextMap);
@@ -2395,12 +2515,18 @@ export default function App() {
         {/* Strict 3-Zone Top Bar Contract: [Brand Wordmark] — [5 Nav Links] — [1 Primary Action] */}
         <header className="sticky top-0 z-30 h-14 sm:h-16 bg-[#060D1C]/92 backdrop-blur-md border-b border-white/10">
           <div className="mx-auto max-w-6xl h-full px-4 flex items-center justify-between gap-8">
-            {/* Zone 1: Single-line Brand Wordmark */}
+            {/* Zone 1: Single-line Brand Logo & Wordmark */}
             <button
               onClick={() => handleNavSwitch('home')}
-              className="font-display text-base sm:text-lg font-extrabold tracking-tight text-white hover:text-[#F2C964] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2.5 font-display text-base sm:text-lg font-extrabold tracking-tight text-white hover:text-[#F2C964] transition-colors whitespace-nowrap shrink-0"
             >
-              {t.brandName}
+              <img
+                src={ASSETS.brandLogo}
+                alt={t.brandName}
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover ring-1 ring-[#E5B84B]/45 shadow-sm shrink-0"
+              />
+              <span>{t.brandName}</span>
             </button>
 
             {/* Zone 2: 5 Clean Single-Line Nav Links (Desktop) */}
@@ -2477,10 +2603,14 @@ export default function App() {
               dueSrsCount={dueSrsCount}
               pomodoroSessions={pomodoroSessions}
               pinnedModeIds={pinnedModeIds}
+              recentModeIds={recentModeIds}
+              savedCheckpoint={savedCheckpoint}
+              onResumeCheckpoint={() => void handleResumeCheckpoint()}
+              onDiscardCheckpoint={handleDiscardCheckpoint}
               dailyQuests={dailyQuests}
               syncStatus={syncStatus}
               onSelectCategory={setSelectedCategory}
-              onStartSolo={() => handleStartSoloRun('all')}
+              onStartSolo={() => void handleStartSoloRun('all')}
               onStartDaily={() => void handleStartDailyChallenge()}
               onStartBlitz={handleStartBlitz}
               onStartVisualBlitz={() => {
@@ -2529,6 +2659,7 @@ export default function App() {
               }}
               onStartMockExam={() => {
                 soundEngine.playClick();
+                setActiveResumeCheckpoint(null);
                 setPlayRunKey((k) => k + 1);
                 setActiveTab('exam');
               }}
@@ -2560,6 +2691,7 @@ export default function App() {
               }}
               onStartSpire={() => {
                 soundEngine.playClick();
+                setActiveResumeCheckpoint(null);
                 setPlayRunKey((k) => k + 1);
                 setActiveTab('spire');
               }}
@@ -2627,6 +2759,9 @@ export default function App() {
               questionPool={activeQuestionPool}
               categoryFilter={selectedCategory}
               ghostChallenge={activeGhost}
+              resumeCheckpoint={
+                activeResumeCheckpoint?.type === 'solo' ? activeResumeCheckpoint : null
+              }
               playerName={profile.displayName}
               playerClanTag={profile.clanTag}
               inventory={{
@@ -2649,6 +2784,7 @@ export default function App() {
                   voiceNarrator.stop();
                   soundEngine.stopTensionMusic();
                   setActiveGhost(null);
+                  setActiveResumeCheckpoint(null);
                   setActiveTab('home');
                 })
               }
@@ -2826,11 +2962,15 @@ export default function App() {
               questionPool={getOfflineQuestionPool('all')}
               playerName={profile.displayName}
               liteMode={liteMode}
+              resumeCheckpoint={
+                activeResumeCheckpoint?.type === 'exam' ? activeResumeCheckpoint : null
+              }
               onQuestionResult={handleQuestionResult}
               onComplete={handleCompleteMockExam}
               onExit={() =>
                 requestLeaveCurrentRun(() => {
                   voiceNarrator.stop();
+                  setActiveResumeCheckpoint(null);
                   setActiveTab('home');
                 })
               }
@@ -2920,10 +3060,14 @@ export default function App() {
               lang={lang}
               questionPool={getOfflineQuestionPool('all')}
               bestFloor={spireBestFloor}
+              resumeCheckpoint={
+                activeResumeCheckpoint?.type === 'spire' ? activeResumeCheckpoint : null
+              }
               onComplete={handleCompleteSpire}
               onExit={() =>
                 requestLeaveCurrentRun(() => {
                   voiceNarrator.stop();
+                  setActiveResumeCheckpoint(null);
                   setActiveTab('home');
                 })
               }

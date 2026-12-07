@@ -2,6 +2,46 @@
 <html lang="vi" class="dark">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      (function () {
+        function isExtNoise(val) {
+          var s = String(val || '').toLowerCase();
+          return (
+            s.indexOf('chrome-extension://') !== -1 ||
+            s.indexOf('moz-extension://') !== -1 ||
+            s.indexOf('safari-extension://') !== -1 ||
+            s.indexOf('safari-web-extension://') !== -1 ||
+            s.indexOf('failed to connect to metamask') !== -1 ||
+            s.indexOf('nkbihfbeogaeaoehlefnkodbefgpgknn') !== -1
+          );
+        }
+        window.addEventListener(
+          'unhandledrejection',
+          function (e) {
+            var r = e && e.reason;
+            var text =
+              (r && (r.message || '') + ' ' + (r.stack || '')) || String(r || '');
+            if (isExtNoise(text) || isExtNoise(r)) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+        window.addEventListener(
+          'error',
+          function (e) {
+            var text =
+              (e && (e.message || '') + ' ' + (e.filename || '') + ' ' + (e.error && e.error.stack || '')) || '';
+            if (isExtNoise(text)) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Triệu Phú Đấu Trí — Đấu Trường Tri Thức Toàn Cầu</title>
     <meta name="description" content="Trò chơi Ai là triệu phú trực tuyến & ngoại tuyến với bộ câu hỏi cập nhật hàng tuần, phòng thách đấu bạn bè, vật phẩm hỗ trợ, bảng xếp hạng toàn cầu và đồng bộ đám mây." />
@@ -23,8 +63,11 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Triệu Phú" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />

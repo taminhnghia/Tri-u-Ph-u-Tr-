@@ -25,6 +25,7 @@ import {
   computePvpDivision,
   getCurrentWeekKey,
 } from '../data/achievements.ts';
+import { ASSETS } from '../data/catalogMeta.ts';
 import { TRANSLATIONS } from '../data/i18n.ts';
 import { PLAYER_TITLES } from '../data/progression.ts';
 import { subscribeClans, subscribeLeaderboard } from '../lib/firebase.ts';
@@ -504,16 +505,12 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       <div
                         className={`w-11 h-11 rounded-full bg-[#060D1C] overflow-hidden flex items-center justify-center text-sm font-bold text-[#F2C964] shrink-0 ${frame.ringClass}`}
                       >
-                        {entry.photoUrl ? (
-                          <img
-                            src={entry.photoUrl}
-                            alt={entry.displayName}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          entry.displayName.slice(0, 1).toUpperCase()
-                        )}
+                        <img
+                          src={entry.photoUrl || ASSETS.defaultAvatar}
+                          alt={entry.displayName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
                       </div>
                       <div className="min-w-0">
                         <div className={`font-display font-bold text-base truncate ${frame.nameColorClass}`}>
@@ -586,16 +583,12 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                             <div
                               className={`w-8 h-8 rounded-full bg-[#060D1C] overflow-hidden flex items-center justify-center text-xs font-bold text-[#F2C964] shrink-0 ${frame.ringClass}`}
                             >
-                              {entry.photoUrl ? (
-                                <img
-                                  src={entry.photoUrl}
-                                  alt={entry.displayName}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                entry.displayName.slice(0, 1).toUpperCase()
-                              )}
+                              <img
+                                src={entry.photoUrl || ASSETS.defaultAvatar}
+                                alt={entry.displayName}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
                             </div>
                             <div className="min-w-0">
                               <div className={`font-medium truncate ${frame.nameColorClass}`}>
@@ -849,16 +842,12 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     AVATAR_FRAMES[selectedRival.equippedFrame ?? 'default'].ringClass
                   }`}
                 >
-                  {selectedRival.photoUrl ? (
-                    <img
-                      src={selectedRival.photoUrl}
-                      alt={selectedRival.displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    selectedRival.displayName.slice(0, 1).toUpperCase()
-                  )}
+                  <img
+                    src={selectedRival.photoUrl || ASSETS.defaultAvatar}
+                    alt={selectedRival.displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs text-[#F2C964] font-semibold flex items-center gap-1.5">

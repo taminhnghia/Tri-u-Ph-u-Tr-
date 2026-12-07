@@ -29,7 +29,14 @@ import { AiExplainCard } from './AiExplainCard.tsx';
 import { QuestionVisual } from './QuestionVisual.tsx';
 import { ASSETS, PRIZE_LADDER, build15QuestionRun } from '../data/questions.ts';
 import { TRANSLATIONS } from '../data/i18n.ts';
-import { loadRecentQuestionIds, recordSeenQuestionIds } from '../lib/offlineStorage.ts';
+import {
+  clearRunCheckpoint,
+  loadRecentQuestionIds,
+  recordSeenQuestionIds,
+  saveRunCheckpoint,
+  type SoloRunCheckpoint,
+} from '../lib/offlineStorage.ts';
+import { auth, publishGhostRunInCloud } from '../lib/firebase.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import { voiceNarrator } from '../lib/voiceNarrator.ts';
 import {
@@ -54,6 +61,7 @@ interface SoloGameArenaProps {
   lang: Language;
   mode?: 'solo' | 'daily' | 'practice';
   presetQuestions?: Question[];
+  resumeCheckpoint?: SoloRunCheckpoint | null;
   ghostChallenge?: GhostChallengeRun | null;
   playerName?: string;
   playerClanTag?: string;
@@ -97,6 +105,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
   lang,
   mode = 'solo',
   presetQuestions,
+  resumeCheckpoint = null,
   ghostChallenge = null,
   playerName = 'Challenger',
   playerClanTag = '',
@@ -117,36 +126,45 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
   const t = TRANSLATIONS[lang];
 
   const [questions, setQuestions] = useState<Question[]>(() =>
-    presetQuestions && presetQuestions.length > 0
-      ? presetQuestions.slice(0, 15)
-      : build15QuestionRun(questionPool, loadRecentQuestionIds(), categoryFilter)
+    resumeCheckpoint && resumeCheckpoint.questions.length > 0
+      ? resumeCheckpoint.questions.slice(0, 15)
+      : presetQuestions && presetQuestions.length > 0
+        ? presetQuestions.slice(0, 15)
+        : build15QuestionRun(questionPool, loadRecentQuestionIds(), categoryFilter)
   );
   const totalQuestions = Math.max(1, questions.length);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(() =>
+    resumeCheckpoint
+      ? Math.min(resumeCheckpoint.currentIndex, Math.max(0, resumeCheckpoint.questions.length - 1))
+      : 0
+  );
   const [phase, setPhase] = useState<RoundPhase>('ANSWERING');
   const [endReason, setEndReason] = useState<'victory' | 'wrong' | 'walkaway' | 'timeout' | null>(null);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [eliminatedOptions, setEliminatedOptions] = useState<number[]>([]);
   const [timeLeft, setTimeLeft] = useState(QUESTION_SECONDS);
   const [timerFrozen, setTimerFrozen] = useState(false);
-  const [streak, setStreak] = useState(0);
-  const [maxStreak, setMaxStreak] = useState(0);
-  const [speedBonusGold, setSpeedBonusGold] = useState(0);
-  const [speedBonusCount, setSpeedBonusCount] = useState(0);
+  const [streak, setStreak] = useState(() => resumeCheckpoint?.streak ?? 0);
+  const [maxStreak, setMaxStreak] = useState(() => resumeCheckpoint?.maxStreak ?? 0);
+  const [speedBonusGold, setSpeedBonusGold] = useState(() => resumeCheckpoint?.speedBonusGold ?? 0);
+  const [speedBonusCount, setSpeedBonusCount] = useState(() => resumeCheckpoint?.speedBonusCount ?? 0);
   const [lastSpeedBonus, setLastSpeedBonus] = useState(false);
 
   // Lifelines (1 each per run)
-  const [usedLifelines, setUsedLifelines] = useState<Record<LifelineType, boolean>>({
-    fiftyFifty: false,
-    phoneFriend: false,
-    askAudience: false,
-    switchQuestion: false,
-  });
+  const [usedLifelines, setUsedLifelines] = useState<Record<LifelineType, boolean>>(
+    () =>
+      resumeCheckpoint?.usedLifelines ?? {
+        fiftyFifty: false,
+        phoneFriend: false,
+        askAudience: false,
+        switchQuestion: false,
+      }
+  );
 
   // Tactical support items state
-  const [shieldActive, setShieldActive] = useState(false);
+  const [shieldActive, setShieldActive] = useState(() => resumeCheckpoint?.shieldActive ?? false);
   const [shieldNotice, setShieldNotice] = useState(false);
-  const [doubleActive, setDoubleActive] = useState(false);
+  const [doubleActive, setDoubleActive] = useState(() => resumeCheckpoint?.doubleActive ?? false);
   const [hintVisible, setHintVisible] = useState(false);
 
   // Modals / overlays
@@ -173,7 +191,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
   const [showMobileLadder, setShowMobileLadder] = useState(false);
 
   // Ghost Challenge tracking & link creation
-  const [ghostSteps, setGhostSteps] = useState<GhostStepRecord[]>([]);
+  const [ghostSteps, setGhostSteps] = useState<GhostStepRecord[]>(() => resumeCheckpoint?.ghostSteps ?? []);
   const [ghostShareUrl, setGhostShareUrl] = useState<string>('');
   const [ghostCreating, setGhostCreating] = useState(false);
   const [ghostCopied, setGhostCopied] = useState(false);
@@ -181,6 +199,46 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
   const lockTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reportedRef = useRef(false);
   const questionStartMsRef = useRef<number>(Date.now());
+
+  // Auto-save checkpoint whenever the player advances past question 1 (and clear once ended)
+  useEffect(() => {
+    if (ghostChallenge) return;
+    if (phase === 'ENDED') {
+      clearRunCheckpoint('solo');
+      return;
+    }
+    if (currentIndex > 0 && questions.length > 0) {
+      saveRunCheckpoint({
+        type: 'solo',
+        savedAt: Date.now(),
+        mode,
+        questions,
+        currentIndex,
+        streak,
+        maxStreak,
+        speedBonusGold,
+        speedBonusCount,
+        usedLifelines,
+        shieldActive,
+        doubleActive,
+        ghostSteps,
+      });
+    }
+  }, [
+    ghostChallenge,
+    phase,
+    mode,
+    questions,
+    currentIndex,
+    streak,
+    maxStreak,
+    speedBonusGold,
+    speedBonusCount,
+    usedLifelines,
+    shieldActive,
+    doubleActive,
+    ghostSteps,
+  ]);
 
   const currentQuestion = questions[currentIndex];
   const currentLevelInfo = PRIZE_LADDER[Math.min(currentIndex, PRIZE_LADDER.length - 1)];
@@ -528,6 +586,9 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
       if (!res.ok) throw new Error('Failed to create ghost challenge');
       const data = (await res.json()) as { ghost?: GhostChallengeRun };
       if (data.ghost?.code) {
+        if (auth.currentUser) {
+          void publishGhostRunInCloud(auth.currentUser, data.ghost);
+        }
         const shareUrl = `${window.location.origin}${window.location.pathname}?ghost=${data.ghost.code}`;
         setGhostShareUrl(shareUrl);
         try {

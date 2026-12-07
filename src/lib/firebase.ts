@@ -29,10 +29,12 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { getCurrentWeekKey } from '../data/achievements.ts';
 import { computeSeasonLevel } from '../data/progression.ts';
-import { computeRankTier } from '../data/questions.ts';
+import { computeRankTier } from '../data/catalogMeta.ts';
 import type {
   AvatarFrameId,
   ClanData,
+  GhostChallengeRun,
+  GhostStepRecord,
   Language,
   LeaderboardEntryData,
   PlayerTitleId,
@@ -1174,5 +1176,84 @@ export async function fetchSharedDeckFromCloud(shareCodeRaw: string): Promise<Qu
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, `sharedDecks/${shareCode}`);
+  }
+}
+
+// --- Persistent Ghost Duel Replays ---
+
+export async function publishGhostRunInCloud(
+  user: User,
+  ghost: GhostChallengeRun
+): Promise<void> {
+  const ghostCode = ghost.code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+  if (ghostCode.length < 4) return;
+  const questionIds = ghost.questionIds
+    .map((id) => String(id).trim().slice(0, 64))
+    .filter(Boolean)
+    .slice(0, 15);
+  const steps = ghost.steps.slice(0, 15).map((s) => ({
+    questionId: String(s.questionId ?? '').trim().slice(0, 64),
+    correct: Boolean(s.correct),
+    elapsedSec: Math.max(0.2, Math.min(60, Number(s.elapsedSec) || 5)),
+    cumulativeScore: clampInt(Number(s.cumulativeScore ?? 0), 0, 500_000_000),
+  }));
+  if (questionIds.length < 1 || steps.length < 1) return;
+
+  const ref = doc(db, 'ghostRuns', ghostCode);
+  try {
+    await setDoc(ref, {
+      ghostCode,
+      creatorId: user.uid,
+      creatorName: (ghost.creatorName || user.displayName || 'Challenger').trim().slice(0, 60) || 'Challenger',
+      creatorClanTag: sanitizeClanTag(ghost.creatorClanTag),
+      questionIds,
+      steps,
+      prizeAmount: clampInt(Number(ghost.prizeAmount ?? 0), 0, 500_000_000),
+      levelReached: clampInt(Number(ghost.levelReached ?? 0), 0, 15),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    // Non-blocking cloud backup alongside server persistence
+    console.warn('Cloud ghost run backup skipped:', error);
+  }
+}
+
+export async function fetchGhostRunFromCloud(ghostCodeRaw: string): Promise<GhostChallengeRun | null> {
+  const ghostCode = ghostCodeRaw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+  if (ghostCode.length < 4) return null;
+
+  const ref = doc(db, 'ghostRuns', ghostCode);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const questionIds = Array.isArray(data.questionIds)
+      ? data.questionIds.map((id) => String(id ?? '')).filter(Boolean).slice(0, 15)
+      : [];
+    const rawSteps = Array.isArray(data.steps) ? data.steps.slice(0, 15) : [];
+    const steps: GhostStepRecord[] = rawSteps.map((raw: Record<string, unknown>, idx: number) => ({
+      questionId: typeof raw.questionId === 'string' ? raw.questionId : questionIds[idx] || '',
+      correct: Boolean(raw.correct),
+      elapsedSec: Math.max(0.2, Math.min(60, Number(raw.elapsedSec) || 5)),
+      cumulativeScore: clampInt(Number(raw.cumulativeScore ?? 0), 0, 500_000_000),
+    }));
+    if (questionIds.length < 1 || steps.length < 1) return null;
+    const createdAtIso =
+      data.createdAt instanceof Timestamp
+        ? data.createdAt.toDate().toISOString()
+        : new Date().toISOString();
+    return {
+      code: ghostCode,
+      creatorName: String(data.creatorName ?? 'Challenger').slice(0, 60),
+      creatorClanTag: sanitizeClanTag(data.creatorClanTag),
+      mode: 'solo',
+      questionIds,
+      steps,
+      prizeAmount: clampInt(Number(data.prizeAmount ?? 0), 0, 500_000_000),
+      levelReached: clampInt(Number(data.levelReached ?? 0), 0, 15),
+      createdAt: createdAtIso,
+    };
+  } catch {
+    return null;
   }
 }

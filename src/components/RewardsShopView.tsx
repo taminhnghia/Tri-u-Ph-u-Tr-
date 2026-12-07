@@ -22,7 +22,7 @@ import {
   computeSeasonLevel,
   getUnlockedTitles,
 } from '../data/progression.ts';
-import { EXCLUSIVE_REWARDS, ITEM_SHOP_CATALOG } from '../data/questions.ts';
+import { ASSETS, EXCLUSIVE_REWARDS, ITEM_SHOP_CATALOG } from '../data/catalogMeta.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import type {
   AvatarFrameId,
@@ -519,16 +519,12 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
                     <div
                       className={`w-12 h-12 rounded-full bg-[#060D1C] flex items-center justify-center text-sm font-bold overflow-hidden ${frame.ringClass} ${frame.nameColorClass}`}
                     >
-                      {profile.photoUrl ? (
-                        <img
-                          src={profile.photoUrl}
-                          alt={profile.displayName}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        profile.displayName.slice(0, 1).toUpperCase()
-                      )}
+                      <img
+                        src={profile.photoUrl || ASSETS.defaultAvatar}
+                        alt={profile.displayName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
                     </div>
                     <div className={`text-xs font-semibold ${frame.nameColorClass}`}>
                       {frame.label[lang]}

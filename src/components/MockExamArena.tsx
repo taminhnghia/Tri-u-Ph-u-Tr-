@@ -16,6 +16,11 @@ import {
 import { ConfettiBurst } from './ConfettiBurst.tsx';
 import { QuestionVisual } from './QuestionVisual.tsx';
 import { TRANSLATIONS } from '../data/i18n.ts';
+import {
+  clearRunCheckpoint,
+  saveRunCheckpoint,
+  type ExamRunCheckpoint,
+} from '../lib/offlineStorage.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import { downloadOrShareWinnerCard } from '../lib/winnerCardGenerator.ts';
 import type { Language, Question, QuestionCategory } from '../types/game.ts';
@@ -24,6 +29,7 @@ interface MockExamArenaProps {
   lang: Language;
   questionPool: Question[];
   playerName: string;
+  resumeCheckpoint?: ExamRunCheckpoint | null;
   liteMode?: boolean;
   onQuestionResult?: (question: Question, isCorrect: boolean, chosenIndex: number) => void;
   onComplete: (result: {
@@ -71,27 +77,66 @@ export const MockExamArena: React.FC<MockExamArenaProps> = ({
   lang,
   questionPool,
   playerName,
+  resumeCheckpoint = null,
   liteMode = false,
   onQuestionResult,
   onComplete,
   onExit,
 }) => {
   const t = TRANSLATIONS[lang];
-  const [phase, setPhase] = useState<'setup' | 'exam' | 'report'>('setup');
+  const [phase, setPhase] = useState<'setup' | 'exam' | 'report'>(() =>
+    resumeCheckpoint && resumeCheckpoint.examQuestions.length > 0 ? 'exam' : 'setup'
+  );
   const [questionCount, setQuestionCount] = useState<(typeof COUNT_OPTIONS)[number]>(20);
-  const [timeMinutes, setTimeMinutes] = useState<(typeof TIME_OPTIONS)[number]>(10);
-  const [selectedCat, setSelectedCat] = useState<QuestionCategory | 'all'>('all');
+  const [timeMinutes, setTimeMinutes] = useState<(typeof TIME_OPTIONS)[number]>(
+    () => resumeCheckpoint?.timeMinutes ?? 10
+  );
+  const [selectedCat, setSelectedCat] = useState<QuestionCategory | 'all'>(
+    () => resumeCheckpoint?.selectedCat ?? 'all'
+  );
 
-  const [examQuestions, setExamQuestions] = useState<Question[]>([]);
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<number, number>>({});
-  const [flagged, setFlagged] = useState<Record<number, boolean>>({});
-  const [remainingSec, setRemainingSec] = useState(600);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const [examQuestions, setExamQuestions] = useState<Question[]>(
+    () => resumeCheckpoint?.examQuestions ?? []
+  );
+  const [currentIdx, setCurrentIdx] = useState(() =>
+    resumeCheckpoint
+      ? Math.min(resumeCheckpoint.currentIdx, Math.max(0, resumeCheckpoint.examQuestions.length - 1))
+      : 0
+  );
+  const [answers, setAnswers] = useState<Record<number, number>>(
+    () => resumeCheckpoint?.answers ?? {}
+  );
+  const [flagged, setFlagged] = useState<Record<number, boolean>>(
+    () => resumeCheckpoint?.flagged ?? {}
+  );
+  const [remainingSec, setRemainingSec] = useState(() => resumeCheckpoint?.remainingSec ?? 600);
+  const [elapsedSec, setElapsedSec] = useState(() => resumeCheckpoint?.elapsedSec ?? 0);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<'all' | 'wrong' | 'flagged'>('all');
-  const startMsRef = useRef<number>(Date.now());
+  const startMsRef = useRef<number>(Date.now() - (resumeCheckpoint?.elapsedSec ?? 0) * 1000);
   const submittedRef = useRef(false);
+
+  // Auto-save exam checkpoint during active exam (clears on submit)
+  useEffect(() => {
+    if (phase === 'report') {
+      clearRunCheckpoint('exam');
+      return;
+    }
+    if (phase === 'exam' && examQuestions.length > 0) {
+      saveRunCheckpoint({
+        type: 'exam',
+        savedAt: Date.now(),
+        examQuestions,
+        currentIdx,
+        answers,
+        flagged,
+        remainingSec,
+        elapsedSec: Math.max(0, Math.round((Date.now() - startMsRef.current) / 1000)),
+        timeMinutes,
+        selectedCat,
+      });
+    }
+  }, [phase, examQuestions, currentIdx, answers, flagged, remainingSec, timeMinutes, selectedCat]);
 
   const startExam = () => {
     soundEngine.playClick();
@@ -118,6 +163,7 @@ export const MockExamArena: React.FC<MockExamArenaProps> = ({
   const handleSubmitExam = useCallback(() => {
     if (submittedRef.current || examQuestions.length === 0) return;
     submittedRef.current = true;
+    clearRunCheckpoint('exam');
     const spent = Math.max(1, Math.round((Date.now() - startMsRef.current) / 1000));
     setElapsedSec(spent);
     setConfirmSubmit(false);

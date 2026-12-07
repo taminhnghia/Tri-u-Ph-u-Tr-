@@ -36,7 +36,7 @@ import {
   computePvpDivision,
 } from '../data/achievements.ts';
 import { TRANSLATIONS } from '../data/i18n.ts';
-import { QUESTION_PACKS_META } from '../data/questions.ts';
+import { ASSETS, QUESTION_PACKS_META } from '../data/catalogMeta.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import { voiceNarrator } from '../lib/voiceNarrator.ts';
 import type {
@@ -678,6 +678,47 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [room, profile.uid, selectedAnswer, handleSubmitAnswer]);
 
+  const toggleProjectorFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+    } else {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  // Presenter Hotkeys while Classroom Projector Mode is active (Space/Enter: Reveal or Next, F: Fullscreen, Esc: Exit)
+  useEffect(() => {
+    if (!broadcastMode || !room) return;
+    const isMc = Boolean(room.hostControlled && room.hostId === profile.uid);
+    const onPresenterKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape') {
+        setBroadcastMode(false);
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => {});
+        }
+        return;
+      }
+      if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleProjectorFullscreen();
+        return;
+      }
+      if (isMc && (e.key === ' ' || e.key === 'Enter')) {
+        e.preventDefault();
+        if (room.status === 'question') {
+          sendWs({ type: 'host_reveal_now' });
+        } else if (room.status === 'reveal') {
+          sendWs({ type: 'host_next_question' });
+        }
+      }
+    };
+    window.addEventListener('keydown', onPresenterKey);
+    return () => window.removeEventListener('keydown', onPresenterKey);
+  }, [broadcastMode, room, profile.uid, toggleProjectorFullscreen]);
+
   const handleUseDoubleItem = () => {
     if (!room || room.status !== 'question' || profile.itemDoublePrize <= 0) return;
     const me = room.players.find((p) => p.id === profile.uid);
@@ -871,11 +912,12 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                           AVATAR_FRAMES[p.equippedFrame ?? 'default'].ringClass
                         }`}
                       >
-                        {p.photoUrl ? (
-                          <img src={p.photoUrl} alt={p.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                        ) : (
-                          p.name.slice(0, 1).toUpperCase()
-                        )}
+                        <img
+                          src={p.photoUrl || ASSETS.defaultAvatar}
+                          alt={p.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
                       </div>
                       <div className="min-w-0">
                         <div
@@ -1082,6 +1124,17 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                         {mcCopy.nextQuestion}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setBroadcastMode(true);
+                      }}
+                      className="min-h-[42px] px-3.5 rounded-xl border border-[#E5B84B]/50 bg-[#E5B84B]/15 text-[#F2C964] font-bold text-xs hover:bg-[#E5B84B]/25 inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Monitor className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Màn chiếu lớp học' : 'Classroom Projector'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1527,7 +1580,20 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => setBroadcastMode(false)}
+                  onClick={toggleProjectorFullscreen}
+                  className="min-h-[44px] px-3.5 rounded-xl border border-cyan-400/40 bg-[#0E1A30] text-cyan-200 hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Monitor className="w-4 h-4" />
+                  <span>{lang === 'vi' ? 'Toàn màn hình (F)' : 'Fullscreen (F)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBroadcastMode(false);
+                    if (document.fullscreenElement) {
+                      void document.exitFullscreen?.().catch(() => {});
+                    }
+                  }}
                   className="min-h-[44px] px-4 rounded-xl border border-white/20 bg-[#0E1A30] text-slate-200 hover:text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <Minimize2 className="w-4 h-4" />
@@ -1657,13 +1723,14 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                     )}
                   </div>
 
-                  {/* Live Stage Top-5 Leaderboard */}
-                  <div className="rounded-3xl bg-[#0E1A30] border border-white/12 p-5 space-y-4">
-                    <div className="flex items-center gap-2 text-sm font-bold text-[#F2C964] uppercase tracking-wider">
-                      <Crown className="w-4 h-4" />
-                      {lang === 'vi' ? 'Bảng Điểm Trực Tiếp' : 'Live Top 5'}
-                    </div>
-                    <div className="space-y-2.5">
+                  {/* Live Stage Sidebar: Top-5 Leaderboard + Persistent Join QR */}
+                  <div className="space-y-4">
+                    <div className="rounded-3xl bg-[#0E1A30] border border-white/12 p-5 space-y-4">
+                      <div className="flex items-center gap-2 text-sm font-bold text-[#F2C964] uppercase tracking-wider">
+                        <Crown className="w-4 h-4" />
+                        {lang === 'vi' ? 'Bảng Điểm Trực Tiếp' : 'Live Top 5'}
+                      </div>
+                      <div className="space-y-2.5">
                       {[...room.players]
                         .sort((a, b) => b.score - a.score)
                         .slice(0, 6)
@@ -1689,7 +1756,33 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                             </span>
                           </div>
                         ))}
+                      </div>
                     </div>
+
+                    {!room.isRanked && (
+                      <div className="rounded-3xl bg-[#0E1A30] border border-[#E5B84B]/30 p-4 flex items-center gap-3.5">
+                        <div className="shrink-0 bg-white rounded-xl p-1.5">
+                          <QrCodeSvg value={inviteUrl} size={96} />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#F2C964]">
+                            {mcCopy.scanQr}
+                          </div>
+                          <div className="font-mono-num text-2xl font-extrabold tracking-widest text-white">
+                            {room.code}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {lang === 'vi'
+                              ? 'Quét để vào phòng ngay'
+                              : lang === 'ja'
+                                ? 'スキャンして今すぐ参加'
+                                : lang === 'es'
+                                  ? 'Escanea para unirte'
+                                  : 'Scan to join live'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1723,6 +1816,21 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <span>
+                {lang === 'vi'
+                  ? 'Phím trình chiếu (MC): Space / Enter — Mở đáp án hoặc Câu tiếp · F — Toàn màn hình · Esc — Thoát'
+                  : lang === 'ja'
+                    ? '司会ショートカット: Space / Enter — 解答表示・次へ · F — 全画面 · Esc — 終了'
+                    : lang === 'es'
+                      ? 'Atajos MC: Space / Enter — Revelar / Siguiente · F — Pantalla completa · Esc — Salir'
+                      : 'Presenter hotkeys: Space / Enter — Reveal or Next · F — Fullscreen · Esc — Exit'}
+              </span>
+              <span className="font-mono-num text-[#F2C964]">
+                ROOM {room.code}
+              </span>
             </div>
           </div>
         )}

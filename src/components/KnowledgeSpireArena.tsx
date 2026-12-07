@@ -16,6 +16,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { SPIRE_RELICS } from '../data/wave11Modes.ts';
+import {
+  clearRunCheckpoint,
+  saveRunCheckpoint,
+  type SpireRunCheckpoint,
+} from '../lib/offlineStorage.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import type { Language, Question, SpireRelicDef, SpireRelicId } from '../types/game.ts';
 import { QuestionVisual } from './QuestionVisual.tsx';
@@ -24,6 +29,7 @@ interface KnowledgeSpireArenaProps {
   lang: Language;
   questionPool: Question[];
   bestFloor: number;
+  resumeCheckpoint?: SpireRunCheckpoint | null;
   onExit: () => void;
   onComplete: (summary: {
     floorsCleared: number;
@@ -245,24 +251,33 @@ export const KnowledgeSpireArena: React.FC<KnowledgeSpireArenaProps> = ({
   lang,
   questionPool,
   bestFloor,
+  resumeCheckpoint = null,
   onExit,
   onComplete,
 }) => {
   const t = COPY[lang];
-  const [runData, setRunData] = useState(() => buildSpireRun(questionPool));
-  const [floorIdx, setFloorIdx] = useState(0); // 0..9
+  const [runData, setRunData] = useState(() =>
+    resumeCheckpoint && resumeCheckpoint.floors.length > 0
+      ? { floors: resumeCheckpoint.floors, spares: resumeCheckpoint.spares }
+      : buildSpireRun(questionPool)
+  );
+  const [floorIdx, setFloorIdx] = useState(() =>
+    resumeCheckpoint
+      ? Math.min(resumeCheckpoint.floorIdx, Math.max(0, resumeCheckpoint.floors.length - 1))
+      : 0
+  ); // 0..9
   const [phase, setPhase] = useState<'question' | 'reveal' | 'relic_draft' | 'finished'>('question');
-  const [hearts, setHearts] = useState(2);
-  const [shieldCharges, setShieldCharges] = useState(0);
-  const [swapCharges, setSwapCharges] = useState(0);
-  const [relics, setRelics] = useState<SpireRelicId[]>([]);
+  const [hearts, setHearts] = useState(() => resumeCheckpoint?.hearts ?? 2);
+  const [shieldCharges, setShieldCharges] = useState(() => resumeCheckpoint?.shieldCharges ?? 0);
+  const [swapCharges, setSwapCharges] = useState(() => resumeCheckpoint?.swapCharges ?? 0);
+  const [relics, setRelics] = useState<SpireRelicId[]>(() => resumeCheckpoint?.relics ?? []);
   const [draftChoices, setDraftChoices] = useState<SpireRelicDef[]>([]);
-  const [score, setScore] = useState(0);
-  const [streak, setStreak] = useState(0);
-  const [floorsCleared, setFloorsCleared] = useState(0);
-  const [correctCount, setCorrectCount] = useState(0);
-  const [totalAnswered, setTotalAnswered] = useState(0);
-  const [goldBonus, setGoldBonus] = useState(0);
+  const [score, setScore] = useState(() => resumeCheckpoint?.score ?? 0);
+  const [streak, setStreak] = useState(() => resumeCheckpoint?.streak ?? 0);
+  const [floorsCleared, setFloorsCleared] = useState(() => resumeCheckpoint?.floorsCleared ?? 0);
+  const [correctCount, setCorrectCount] = useState(() => resumeCheckpoint?.correctCount ?? 0);
+  const [totalAnswered, setTotalAnswered] = useState(() => resumeCheckpoint?.totalAnswered ?? 0);
+  const [goldBonus, setGoldBonus] = useState(() => resumeCheckpoint?.goldBonus ?? 0);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [outcomeType, setOutcomeType] = useState<'correct' | 'shielded' | 'wrong' | 'timeout' | null>(null);
   const [lastPointsGain, setLastPointsGain] = useState(0);
@@ -270,6 +285,47 @@ export const KnowledgeSpireArena: React.FC<KnowledgeSpireArenaProps> = ({
   const [timeLeft, setTimeLeft] = useState(BASE_TIME_SEC);
   const [trimmedIndex, setTrimmedIndex] = useState<number | null>(null);
   const reportedRef = useRef(false);
+
+  // Auto-save checkpoint whenever the player advances past floor 1 (and clear once finished)
+  useEffect(() => {
+    if (phase === 'finished') {
+      clearRunCheckpoint('spire');
+      return;
+    }
+    if (floorIdx > 0 && runData.floors.length > 0) {
+      saveRunCheckpoint({
+        type: 'spire',
+        savedAt: Date.now(),
+        floors: runData.floors,
+        spares: runData.spares,
+        floorIdx,
+        hearts,
+        shieldCharges,
+        swapCharges,
+        relics,
+        score,
+        streak,
+        floorsCleared,
+        correctCount,
+        totalAnswered,
+        goldBonus,
+      });
+    }
+  }, [
+    phase,
+    runData,
+    floorIdx,
+    hearts,
+    shieldCharges,
+    swapCharges,
+    relics,
+    score,
+    streak,
+    floorsCleared,
+    correctCount,
+    totalAnswered,
+    goldBonus,
+  ]);
 
   const currentQuestion = runData.floors[floorIdx];
   const hasExtraTime = relics.includes('extra_time');

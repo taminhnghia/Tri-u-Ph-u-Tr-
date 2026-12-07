@@ -21,7 +21,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { TRANSLATIONS } from '../data/i18n.ts';
-import { QUESTION_PACKS_META } from '../data/questions.ts';
+import { QUESTION_PACKS_META } from '../data/catalogMeta.ts';
 import { printPackAsExamPdf } from '../lib/examPrintExport.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import type {

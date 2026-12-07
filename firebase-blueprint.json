@@ -502,6 +502,61 @@
         "questions",
         "createdAt"
       ]
+    },
+    "GhostRun": {
+      "title": "GhostRun",
+      "description": "Recorded Solo 15 run persisted for asynchronous Ghost Duel challenges by exact code.",
+      "type": "object",
+      "properties": {
+        "ghostCode": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]{4,10}$"
+        },
+        "creatorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "creatorClanTag": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "questionIds": {
+          "type": "array",
+          "description": "Bounded list of 1 to 15 question IDs for the ghost duel."
+        },
+        "steps": {
+          "type": "array",
+          "description": "Bounded list of 1 to 15 recorded ghost step maps."
+        },
+        "prizeAmount": {
+          "type": "integer"
+        },
+        "levelReached": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ghostCode",
+        "creatorId",
+        "creatorName",
+        "creatorClanTag",
+        "questionIds",
+        "steps",
+        "prizeAmount",
+        "levelReached",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -540,6 +595,12 @@
         "$ref": "#/entities/SharedDeck"
       },
       "description": "Quiz Studio community decks discoverable by exact share code."
+    },
+    "/ghostRuns/{ghostCode}": {
+      "schema": {
+        "$ref": "#/entities/GhostRun"
+      },
+      "description": "Immutable Ghost Duel replays discoverable by exact challenge code."
     }
   }
 }

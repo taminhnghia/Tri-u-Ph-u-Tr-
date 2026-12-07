@@ -1,4 +1,5 @@
-import { ALL_QUESTIONS, QUESTION_PACKS_META } from '../data/questions.ts';
+import { QUESTION_PACKS_META } from '../data/catalogMeta.ts';
+import { getCachedAllQuestions } from '../data/questionBankLoader.ts';
 import { getCurrentWeekKey, getTodayUtcDateKey } from '../data/achievements.ts';
 import { getDailyQuestsForDate } from '../data/progression.ts';
 import type {
@@ -7,12 +8,15 @@ import type {
   DailyQuestState,
   DailyTriathlonMedal,
   DailyTriathlonRecord,
+  GhostStepRecord,
   Language,
+  LifelineType,
   MatchHistoryRecord,
   McPersona,
   Question,
   QuestionCategory,
   QuestionPackFull,
+  SpireRelicId,
   SrsCardState,
   StudyHeatmapMap,
   StudioThemeId,
@@ -47,6 +51,8 @@ const TRUEFALSE_BEST_KEY = 'tpdt_truefalse_best_v1';
 const WORDLE_WINS_KEY = 'tpdt_wordle_wins_v1';
 const STUDY_HEATMAP_KEY = 'tpdt_study_heatmap_v1';
 const POMODORO_SESSIONS_KEY = 'tpdt_pomodoro_sessions_v1';
+const RECENT_MODES_KEY = 'tpdt_recent_modes_v1';
+const RUN_CHECKPOINT_KEY = 'tpdt_run_checkpoint_v1';
 
 export interface AppSettings {
   soundEnabled: boolean;
@@ -462,21 +468,40 @@ export function hasPendingCloudSync(): boolean {
 
 export function loadOfflinePacksMap(): Record<string, QuestionPackFull> {
   const coreMeta = QUESTION_PACKS_META[0];
-  const coreFull: QuestionPackFull = {
-    ...coreMeta,
-    questions: ALL_QUESTIONS.filter((q) => q.packId === 'core-classic'),
-  };
+  const cachedCore = getCachedAllQuestions().filter((q) => q.packId === 'core-classic');
 
   try {
     const raw = localStorage.getItem(PACKS_KEY);
-    if (!raw) return { 'core-classic': coreFull };
+    if (!raw) {
+      return {
+        'core-classic': {
+          ...coreMeta,
+          questions: cachedCore,
+        },
+      };
+    }
     const parsed = JSON.parse(raw) as Record<string, QuestionPackFull>;
+    const existingCoreQuestions = parsed['core-classic']?.questions;
+    const coreFull: QuestionPackFull = {
+      ...coreMeta,
+      questions:
+        cachedCore.length > 0
+          ? cachedCore
+          : Array.isArray(existingCoreQuestions)
+            ? existingCoreQuestions
+            : [],
+    };
     return {
       ...parsed,
       'core-classic': coreFull,
     };
   } catch {
-    return { 'core-classic': coreFull };
+    return {
+      'core-classic': {
+        ...coreMeta,
+        questions: cachedCore,
+      },
+    };
   }
 }
 
@@ -1020,4 +1045,133 @@ export function importFullBackupJson(rawJson: string): BackupImportResult {
     return { ok: false, restoredKeys: 0, error: 'Malformed JSON file.' };
   }
 }
+
+// --- Recently Played Modes (Last 4) ---
+
+export function loadRecentModes(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_MODES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is string => typeof x === 'string').slice(0, 4);
+  } catch {
+    return [];
+  }
+}
+
+export function recordRecentMode(modeId: string): string[] {
+  const clean = modeId.trim();
+  if (!clean) return loadRecentModes();
+  const prev = loadRecentModes().filter((id) => id !== clean);
+  const next = [clean, ...prev].slice(0, 4);
+  try {
+    localStorage.setItem(RECENT_MODES_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota
+  }
+  return next;
+}
+
+// --- Mid-Run Auto-Resume Checkpoints (Solo 15, Mock Exam, Knowledge Spire) ---
+
+export interface SoloRunCheckpoint {
+  type: 'solo';
+  savedAt: number;
+  mode: 'solo' | 'daily' | 'practice';
+  questions: Question[];
+  currentIndex: number;
+  streak: number;
+  maxStreak: number;
+  speedBonusGold: number;
+  speedBonusCount: number;
+  usedLifelines: Record<LifelineType, boolean>;
+  shieldActive: boolean;
+  doubleActive: boolean;
+  ghostSteps: GhostStepRecord[];
+}
+
+export interface ExamRunCheckpoint {
+  type: 'exam';
+  savedAt: number;
+  examQuestions: Question[];
+  currentIdx: number;
+  answers: Record<number, number>;
+  flagged: Record<number, boolean>;
+  remainingSec: number;
+  elapsedSec: number;
+  timeMinutes: 0 | 5 | 10 | 20 | 30;
+  selectedCat: QuestionCategory | 'all';
+}
+
+export interface SpireRunCheckpoint {
+  type: 'spire';
+  savedAt: number;
+  floors: Question[];
+  spares: Question[];
+  floorIdx: number;
+  hearts: number;
+  shieldCharges: number;
+  swapCharges: number;
+  relics: SpireRelicId[];
+  score: number;
+  streak: number;
+  floorsCleared: number;
+  correctCount: number;
+  totalAnswered: number;
+  goldBonus: number;
+}
+
+export type ActiveRunCheckpoint =
+  | SoloRunCheckpoint
+  | ExamRunCheckpoint
+  | SpireRunCheckpoint;
+
+const CHECKPOINT_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function loadRunCheckpoint(): ActiveRunCheckpoint | null {
+  try {
+    const raw = localStorage.getItem(RUN_CHECKPOINT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveRunCheckpoint>;
+    if (!parsed || typeof parsed.savedAt !== 'number') return null;
+    if (Date.now() - parsed.savedAt > CHECKPOINT_TTL_MS) {
+      localStorage.removeItem(RUN_CHECKPOINT_KEY);
+      return null;
+    }
+    if (parsed.type === 'solo' && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+      return parsed as SoloRunCheckpoint;
+    }
+    if (parsed.type === 'exam' && Array.isArray(parsed.examQuestions) && parsed.examQuestions.length > 0) {
+      return parsed as ExamRunCheckpoint;
+    }
+    if (parsed.type === 'spire' && Array.isArray(parsed.floors) && parsed.floors.length > 0) {
+      return parsed as SpireRunCheckpoint;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveRunCheckpoint(checkpoint: ActiveRunCheckpoint): void {
+  try {
+    localStorage.setItem(RUN_CHECKPOINT_KEY, JSON.stringify(checkpoint));
+  } catch {
+    // Ignore storage quota
+  }
+}
+
+export function clearRunCheckpoint(onlyType?: ActiveRunCheckpoint['type']): void {
+  try {
+    if (onlyType) {
+      const current = loadRunCheckpoint();
+      if (current && current.type !== onlyType) return;
+    }
+    localStorage.removeItem(RUN_CHECKPOINT_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
 

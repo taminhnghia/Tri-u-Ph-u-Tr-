@@ -39,12 +39,14 @@ import {
   Search,
   Share2,
   ShieldCheck,
+  Shuffle,
   Skull,
   Sliders,
   Smartphone,
   Sparkles,
   Star,
   Swords,
+  Trash2,
   Trophy,
   Type,
   Users,
@@ -61,6 +63,11 @@ import {
   computePvpDivision,
   getTodayUtcDateKey,
 } from '../data/achievements.ts';
+import {
+  ASSETS,
+  QUESTION_PACKS_META,
+  TOTAL_BUILTIN_QUESTIONS_COUNT,
+} from '../data/catalogMeta.ts';
 import { LANGUAGE_OPTIONS, TRANSLATIONS } from '../data/i18n.ts';
 import {
   KNOWLEDGE_BOSSES,
@@ -69,8 +76,8 @@ import {
   computeSeasonLevel,
   getDailyQuestsForDate,
 } from '../data/progression.ts';
-import { ALL_QUESTIONS, ASSETS, QUESTION_PACKS_META } from '../data/questions.ts';
 import { usePWAInstall } from '../hooks/usePWAInstall.ts';
+import type { ActiveRunCheckpoint } from '../lib/offlineStorage.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
 import { voiceNarrator } from '../lib/voiceNarrator.ts';
 import { StudyHeatmapCard } from './StudyHeatmapCard.tsx';
@@ -120,8 +127,12 @@ interface HomeDashboardProps {
   dueSrsCount: number;
   pomodoroSessions: number;
   pinnedModeIds: string[];
+  recentModeIds?: string[];
+  savedCheckpoint?: ActiveRunCheckpoint | null;
   dailyQuests: DailyQuestState;
   syncStatus: 'idle' | 'syncing' | 'synced';
+  onResumeCheckpoint?: () => void;
+  onDiscardCheckpoint?: () => void;
   onSelectCategory: (cat: QuestionCategory | 'all') => void;
   onStartSolo: () => void;
   onStartDaily: () => void;
@@ -217,8 +228,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   dueSrsCount,
   pomodoroSessions,
   pinnedModeIds,
+  recentModeIds = [],
+  savedCheckpoint = null,
   dailyQuests,
   syncStatus,
+  onResumeCheckpoint,
+  onDiscardCheckpoint,
   onSelectCategory,
   onStartSolo,
   onStartDaily,
@@ -277,6 +292,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [hubTab, setHubTab] = useState<'solo' | 'party' | 'campaign' | 'study'>('solo');
+  const [goalFilter, setGoalFilter] = useState<'all' | 'quick' | 'deep' | 'study' | 'party'>('all');
   const [modeQuery, setModeQuery] = useState('');
 
   const featuredPack = QUESTION_PACKS_META[QUESTION_PACKS_META.length - 1];
@@ -650,12 +666,18 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <button
                 onClick={onManualSync}
                 disabled={!isOnline || syncStatus === 'syncing'}
-                className="min-h-[42px] px-3 rounded-xl bg-[#0E1A30] border border-white/10 text-xs font-medium text-emerald-300 hover:border-emerald-400/40 inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="min-h-[42px] pl-2 pr-3 rounded-xl bg-[#0E1A30] border border-white/10 text-xs font-medium text-emerald-300 hover:border-emerald-400/40 inline-flex items-center gap-2 whitespace-nowrap"
               >
+                <img
+                  src={profile.photoUrl || ASSETS.defaultAvatar}
+                  alt={profile.displayName}
+                  referrerPolicy="no-referrer"
+                  className={`w-6 h-6 rounded-full object-cover shrink-0 ${frameStyle.ringClass}`}
+                />
                 {syncStatus === 'syncing' ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
                 ) : (
-                  <Cloud className="w-3.5 h-3.5" />
+                  <Cloud className="w-3.5 h-3.5 shrink-0" />
                 )}
                 <span className={`max-w-[150px] truncate ${frameStyle.nameColorClass}`}>
                   {profile.clanTag ? `[${profile.clanTag}] ` : ''}
@@ -675,8 +697,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <button
               onClick={onSignIn}
               disabled={!isOnline || isSigningIn}
-              className="min-h-[42px] px-3.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/40 text-xs font-semibold text-[#F2C964] hover:bg-[#E5B84B] hover:text-[#060D1C] disabled:opacity-40 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[42px] pl-2 pr-3.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/40 text-xs font-semibold text-[#F2C964] hover:bg-[#E5B84B] hover:text-[#060D1C] disabled:opacity-40 transition-colors inline-flex items-center gap-2 whitespace-nowrap"
             >
+              <img
+                src={ASSETS.defaultAvatar}
+                alt={profile.displayName}
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-full object-cover ring-1 ring-[#E5B84B]/50 shrink-0"
+              />
               {isSigningIn ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
@@ -688,6 +716,76 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </div>
 
+      {/* Mid-Run Auto-Resume Banner (Solo 15, Mock Exam, Knowledge Spire) */}
+      {savedCheckpoint && onResumeCheckpoint && (
+        <div className="rounded-2xl border border-[#E5B84B]/50 bg-gradient-to-r from-[#142547] via-[#101F3B] to-[#0C1832] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-xl">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E5B84B]/20 text-[#F2C964]">
+              <Play className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#F2C964]">
+                {lang === 'vi'
+                  ? 'Lượt chơi đang dở đã tự động lưu'
+                  : lang === 'ja'
+                    ? '途中のプレイを自動保存しました'
+                    : lang === 'es'
+                      ? 'Partida en curso guardada automáticamente'
+                      : 'In-Progress Run Auto-Saved'}
+              </div>
+              <div className="mt-0.5 text-sm font-bold text-white truncate">
+                {savedCheckpoint.type === 'solo'
+                  ? lang === 'vi'
+                    ? `Ghế Nóng 15 Câu · Đang ở câu ${savedCheckpoint.currentIndex + 1}/${savedCheckpoint.questions.length}`
+                    : `15-Level Hot Seat · Question ${savedCheckpoint.currentIndex + 1}/${savedCheckpoint.questions.length}`
+                  : savedCheckpoint.type === 'exam'
+                    ? lang === 'vi'
+                      ? `Phòng Thi Thử · Đã làm ${Object.keys(savedCheckpoint.answers).length}/${savedCheckpoint.examQuestions.length} câu`
+                      : `Mock Exam Hall · ${Object.keys(savedCheckpoint.answers).length}/${savedCheckpoint.examQuestions.length} answered`
+                    : lang === 'vi'
+                      ? `Tháp Tri Thức 10 Tầng · Đang ở tầng ${savedCheckpoint.floorIdx + 1}/${savedCheckpoint.floors.length}`
+                      : `Knowledge Spire · Floor ${savedCheckpoint.floorIdx + 1}/${savedCheckpoint.floors.length}`}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playSelect();
+                onResumeCheckpoint();
+              }}
+              className="min-h-[42px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-extrabold text-xs hover:bg-[#F2C964] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>
+                {lang === 'vi'
+                  ? 'Tiếp tục ngay'
+                  : lang === 'ja'
+                    ? '続きから再開'
+                    : lang === 'es'
+                      ? 'Reanudar'
+                      : 'Resume Run'}
+              </span>
+            </button>
+            {onDiscardCheckpoint && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onDiscardCheckpoint();
+                }}
+                aria-label="Discard saved run"
+                title={lang === 'vi' ? 'Hủy lượt lưu' : 'Discard saved run'}
+                className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-300 hover:border-rose-400/50 hover:text-rose-300"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 2-Column Broadcast Hero Split (items-stretch for balanced height) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <div className="lg:col-span-7 rounded-2xl bg-[#0E1A30] border border-white/10 p-6 sm:p-9 flex flex-col justify-between gap-8">
@@ -696,7 +794,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <span className="text-[#F2C964] font-semibold">{featuredPack.title[lang]}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">
-                {offlineQuestionCount}/{ALL_QUESTIONS.length}+ {t.questionsReady}
+                {offlineQuestionCount}/{TOTAL_BUILTIN_QUESTIONS_COUNT}+ {t.questionsReady}
               </span>
               <span aria-hidden="true">·</span>
               <span>{isOnline ? t.onlineReady : t.offlinePlayBtn}</span>
@@ -1863,6 +1961,38 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           },
         ];
 
+        const QUICK_IDS = new Set([
+          'blitz-60',
+          'visual-blitz',
+          'truefalse',
+          'wordle',
+          'chronology',
+          'connections',
+          'triathlon',
+        ]);
+        const DEEP_IDS = new Set([
+          'solo-classic',
+          'spire',
+          'world-tour',
+          'jeopardy-board',
+          'wager-gauntlet',
+          'five-clue-mystery',
+          'crown-wheel',
+          'boss-battle',
+          'tournament-cup',
+          'endless-survival',
+          'summit-climb',
+        ]);
+
+        const matchesGoal = (m: ModeCardItem) => {
+          if (goalFilter === 'all') return true;
+          if (goalFilter === 'quick') return QUICK_IDS.has(m.id);
+          if (goalFilter === 'deep') return DEEP_IDS.has(m.id);
+          if (goalFilter === 'study') return m.tab === 'study';
+          if (goalFilter === 'party') return m.tab === 'party' || m.id === 'truefalse' || m.id === 'crown-wheel' || m.id === 'five-clue-mystery';
+          return true;
+        };
+
         const qLower = modeQuery.trim().toLowerCase();
         const visibleModes = qLower
           ? allModes.filter(
@@ -1872,7 +2002,25 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 m.tag.toLowerCase().includes(qLower) ||
                 m.keywords.includes(qLower)
             )
-          : allModes.filter((m) => m.tab === hubTab);
+          : goalFilter !== 'all'
+            ? allModes.filter(matchesGoal)
+            : allModes.filter((m) => m.tab === hubTab);
+
+        const goalFilterOptions: { id: 'all' | 'quick' | 'deep' | 'study' | 'party'; label: string }[] = [
+          { id: 'all', label: lang === 'vi' ? 'Theo nhóm' : lang === 'ja' ? 'カテゴリ別' : lang === 'es' ? 'Por grupo' : 'By Category' },
+          { id: 'quick', label: lang === 'vi' ? 'Đấu nhanh 1–2p' : lang === 'ja' ? '短時間 1〜2分' : lang === 'es' ? 'Rápido 1–2m' : 'Quick 1–2 min' },
+          { id: 'deep', label: lang === 'vi' ? 'Thử thách dài' : lang === 'ja' ? 'じっくり挑戦' : lang === 'es' ? 'Reto largo' : 'Deep Challenge' },
+          { id: 'study', label: lang === 'vi' ? 'Học & Ôn thi' : lang === 'ja' ? '学習・模試' : lang === 'es' ? 'Estudio y Examen' : 'Study & Exams' },
+          { id: 'party', label: lang === 'vi' ? 'Chơi 2+ người' : lang === 'ja' ? '2人以上対戦' : lang === 'es' ? '2+ Jugadores' : '2+ Players' },
+        ];
+
+        const handleSurpriseMe = () => {
+          const playable = allModes.filter((m) => !m.disabled);
+          if (playable.length === 0) return;
+          const pick = playable[Math.floor(Math.random() * playable.length)];
+          soundEngine.playSelect();
+          pick.onLaunch();
+        };
 
         // Today's Spotlight rotation
         const daySeed = todayKey.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
@@ -1925,67 +2073,113 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           .map((pid) => allModes.find((m) => m.id === pid || (pid === 'solo' && m.id === 'solo-classic')))
           .filter((m): m is ModeCardItem => Boolean(m));
 
+        const recentModesList = recentModeIds
+          .map((rid) => allModes.find((m) => m.id === rid || (rid === 'play' && m.id === 'solo-classic') || (rid === 'exam' && m.id === 'mock-exam') || (rid === 'blitz' && m.id === 'blitz-60') || (rid === 'visualblitz' && m.id === 'visual-blitz') || (rid === 'wager' && m.id === 'wager-gauntlet') || (rid === 'mystery' && m.id === 'five-clue-mystery') || (rid === 'crownwheel' && m.id === 'crown-wheel') || (rid === 'worldtour' && m.id === 'world-tour') || (rid === 'jeopardy' && m.id === 'jeopardy-board') || (rid === 'buzzer' && m.id === 'buzzer-party')))
+          .filter((m): m is ModeCardItem => Boolean(m));
+
         return (
           <section className="space-y-4">
-            {/* Pinned Favorites + Quick Launcher (Ctrl+K) + Audio/Backup Settings Bar */}
-            <div className="rounded-2xl bg-[#0C1832] border border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300 shrink-0">
-                  <Pin className="w-3.5 h-3.5" />
-                  {lang === 'vi' ? 'Ghim nhanh' : 'Pinned'}:
-                </span>
-                {pinnedModesList.length === 0 ? (
-                  <span className="text-xs text-slate-400">
-                    {lang === 'vi'
-                      ? 'Bấm biểu tượng ghim trên thẻ chế độ để thêm lối tắt'
-                      : 'Tap the pin icon on any mode card to pin it here'}
+            {/* Pinned Favorites + Recently Played + Surprise Me + Quick Launcher */}
+            <div className="rounded-2xl bg-[#0C1832] border border-white/10 px-4 py-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300 shrink-0">
+                    <Pin className="w-3.5 h-3.5" />
+                    {lang === 'vi' ? 'Ghim nhanh' : 'Pinned'}:
                   </span>
-                ) : (
-                  pinnedModesList.map((m) => (
+                  {pinnedModesList.length === 0 ? (
+                    <span className="text-xs text-slate-400">
+                      {lang === 'vi'
+                        ? 'Bấm biểu tượng ghim trên thẻ chế độ để thêm lối tắt'
+                        : 'Tap the pin icon on any mode card to pin it here'}
+                    </span>
+                  ) : (
+                    pinnedModesList.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          m.onLaunch();
+                        }}
+                        className="min-h-[34px] px-3 rounded-xl border border-white/12 bg-slate-900/80 hover:border-amber-400/50 hover:text-amber-200 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                      >
+                        <span className={m.tagColor}>{m.icon}</span>
+                        <span className="max-w-[140px] truncate">{m.title}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleSurpriseMe}
+                    className="min-h-[36px] px-3 rounded-xl border border-violet-400/40 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'vi'
+                        ? 'Ngẫu nhiên'
+                        : lang === 'ja'
+                          ? 'おまかせ'
+                          : lang === 'es'
+                            ? 'Aleatorio'
+                            : 'Surprise Me'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onOpenQuickLauncher();
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl border border-amber-400/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20 text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>{lang === 'vi' ? 'Mở nhanh' : 'Launcher'}</span>
+                    <kbd className="font-mono-num hidden sm:inline rounded bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-amber-300">
+                      Ctrl+K
+                    </kbd>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onOpenSettingsBackup();
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl border border-cyan-400/35 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                    <span>{lang === 'vi' ? 'Âm lượng & Sao lưu' : 'Mixer & Backup'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {recentModesList.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/8">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300 shrink-0">
+                    <History className="w-3.5 h-3.5" />
+                    {lang === 'vi' ? 'Vừa chơi' : lang === 'ja' ? '最近プレイ' : lang === 'es' ? 'Recientes' : 'Recent'}:
+                  </span>
+                  {recentModesList.map((m) => (
                     <button
-                      key={m.id}
+                      key={`recent-${m.id}`}
                       type="button"
                       onClick={() => {
                         soundEngine.playClick();
                         m.onLaunch();
                       }}
-                      className="min-h-[34px] px-3 rounded-xl border border-white/12 bg-slate-900/80 hover:border-amber-400/50 hover:text-amber-200 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                      className="min-h-[32px] px-2.5 rounded-lg border border-sky-400/25 bg-sky-500/10 hover:border-sky-300/60 text-xs font-medium text-sky-100 inline-flex items-center gap-1.5 whitespace-nowrap transition"
                     >
                       <span className={m.tagColor}>{m.icon}</span>
                       <span className="max-w-[140px] truncate">{m.title}</span>
                     </button>
-                  ))
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onOpenQuickLauncher();
-                  }}
-                  className="min-h-[36px] px-3 rounded-xl border border-amber-400/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20 text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition"
-                >
-                  <Search className="w-3.5 h-3.5" />
-                  <span>{lang === 'vi' ? 'Mở nhanh' : 'Launcher'}</span>
-                  <kbd className="font-mono-num hidden sm:inline rounded bg-slate-950/70 px-1.5 py-0.5 text-[10px] text-amber-300">
-                    Ctrl+K
-                  </kbd>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    onOpenSettingsBackup();
-                  }}
-                  className="min-h-[36px] px-3 rounded-xl border border-cyan-400/35 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition"
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>{lang === 'vi' ? 'Âm lượng & Sao lưu' : 'Mixer & Backup'}</span>
-                </button>
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Today's Spotlight Strip */}
@@ -2003,6 +2197,31 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </button>
             </div>
 
+            {/* Goal-Based Play Style Filter Strip */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {goalFilterOptions.map((opt) => {
+                const active = !qLower && goalFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setModeQuery('');
+                      setGoalFilter(opt.id);
+                    }}
+                    className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold transition whitespace-nowrap ${
+                      active
+                        ? 'border-[#E5B84B] bg-[#E5B84B]/20 text-[#F8E2A0]'
+                        : 'border-white/10 bg-[#0E1A30] text-slate-300 hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* 4-Tab Segmented Explorer Header + Quick Mode Search */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div
@@ -2011,7 +2230,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 aria-label="Arena Mode Categories"
               >
                 {tabDefs.map((tab) => {
-                  const active = !qLower && hubTab === tab.id;
+                  const active = !qLower && goalFilter === 'all' && hubTab === tab.id;
                   return (
                     <button
                       key={tab.id}
@@ -2021,6 +2240,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       onClick={() => {
                         soundEngine.playClick();
                         setModeQuery('');
+                        setGoalFilter('all');
                         setHubTab(tab.id);
                       }}
                       className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
