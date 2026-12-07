@@ -317,42 +317,42 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-white/10">
-        <div className="space-y-2">
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-white">
+    <div className="mx-auto max-w-6xl px-3 sm:px-4 py-4 sm:py-8 space-y-5 sm:space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 pb-4 sm:pb-6 border-b border-white/10">
+        <div className="space-y-1 sm:space-y-2">
+          <h1 className="text-xl sm:text-3xl font-display font-bold text-white">
             {subTab === 'global' ? t.leaderboardTitle : t.clanTitle}
           </h1>
-          <p className="text-sm text-slate-400 max-w-2xl">
+          <p className="text-xs sm:text-sm text-slate-400 max-w-2xl line-clamp-2 sm:line-clamp-none">
             {subTab === 'global' ? t.leaderboardSubtitle : t.clanSubtitle}
           </p>
         </div>
 
         {/* Clean Segmented Sub-Tab Switcher */}
-        <div className="inline-flex rounded-xl bg-[#0E1A30] border border-white/10 p-1 self-start sm:self-auto">
+        <div className="grid grid-cols-2 sm:inline-flex rounded-xl bg-[#0E1A30] border border-white/10 p-1 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setSubTab('global')}
-            className={`min-h-[40px] px-4 rounded-lg text-xs sm:text-sm font-semibold transition-colors inline-flex items-center gap-2 whitespace-nowrap ${
+            className={`min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap ${
               subTab === 'global'
                 ? 'bg-[#E5B84B] text-[#060D1C]'
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            <Trophy className="w-4 h-4" />
-            {t.globalTabLabel}
+            <Trophy className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t.globalTabLabel}</span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab('clans')}
-            className={`min-h-[40px] px-4 rounded-lg text-xs sm:text-sm font-semibold transition-colors inline-flex items-center gap-2 whitespace-nowrap ${
+            className={`min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap ${
               subTab === 'clans'
                 ? 'bg-[#E5B84B] text-[#060D1C]'
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            <Shield className="w-4 h-4" />
-            {t.clanTabLabel}
+            <Shield className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t.clanTabLabel}</span>
           </button>
         </div>
       </div>
@@ -390,8 +390,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         ) : (
           <div className="space-y-6">
             {/* Hall of Fame 7-Category Filter Bar + Profile Identity Trigger */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 -mx-1 px-1 pb-0.5">
                 {(
                   [
                     { id: 'bestScore', icon: Trophy },
@@ -407,7 +407,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                     key={id}
                     type="button"
                     onClick={() => setMetricTab(id)}
-                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                    className={`min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                       metricTab === id
                         ? 'bg-[#E5B84B] text-[#060D1C]'
                         : 'bg-[#0E1A30] border border-white/10 text-slate-300 hover:border-white/25 hover:text-white'
@@ -423,7 +423,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingIdentity((v) => !v)}
-                  className="min-h-[36px] px-3.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/40 text-xs font-semibold text-[#F2C964] hover:border-[#E5B84B] inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="self-start sm:self-auto min-h-[36px] px-3.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/40 text-xs font-semibold text-[#F2C964] hover:border-[#E5B84B] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   {hofCopy.editIdentity}

@@ -24,6 +24,7 @@ import {
   Copy,
   Volume2,
   Download,
+  Loader2,
 } from 'lucide-react';
 import { AiExplainCard } from './AiExplainCard.tsx';
 import { QuestionVisual } from './QuestionVisual.tsx';
@@ -38,7 +39,7 @@ import {
 } from '../lib/offlineStorage.ts';
 import { auth, publishGhostRunInCloud } from '../lib/firebase.ts';
 import { soundEngine } from '../lib/soundEngine.ts';
-import { voiceNarrator } from '../lib/voiceNarrator.ts';
+import { voiceNarrator, type NarratorPlaybackState } from '../lib/voiceNarrator.ts';
 import {
   VoiceCommandController,
   isVoiceCommandSupported,
@@ -196,9 +197,13 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
   const [ghostCreating, setGhostCreating] = useState(false);
   const [ghostCopied, setGhostCopied] = useState(false);
 
+  const [narratorState, setNarratorState] = useState<NarratorPlaybackState>(() =>
+    voiceNarrator.getPlaybackState()
+  );
   const lockTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reportedRef = useRef(false);
   const questionStartMsRef = useRef<number>(Date.now());
+  const lastSpokenKeyRef = useRef<string>('');
 
   // Auto-save checkpoint whenever the player advances past question 1 (and clear once ended)
   useEffect(() => {
@@ -347,17 +352,32 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
     }
   }, [timeLeft, phase, timerFrozen, audiencePoll, phoneModal, currentIndex, finishMatch]);
 
-  // Host Voice MC auto-narration on new question
+  // Subscribe to live VoiceNarrator state for loading/speaking button feedback
+  useEffect(() => voiceNarrator.subscribeState(setNarratorState), []);
+
+  // Reset spoken key when user turns voice off so toggling back ON reads current question once
   useEffect(() => {
-    if (phase === 'ANSWERING' && voiceEnabled && currentQuestion && !audiencePoll && !phoneModal) {
-      voiceNarrator.speakQuestion(
-        currentQuestion.text[lang],
-        currentQuestion.options[lang],
-        lang,
-        currentIndex + 1
-      );
+    if (!voiceEnabled) {
+      lastSpokenKeyRef.current = '';
     }
-  }, [currentQuestion, currentIndex, lang, phase, voiceEnabled, audiencePoll, phoneModal]);
+  }, [voiceEnabled]);
+
+  // Host Voice MC auto-narration once per question (never restarts after closing lifelines)
+  useEffect(() => {
+    if (phase !== 'ANSWERING' || !voiceEnabled || !currentQuestion || audiencePoll || phoneModal) {
+      return;
+    }
+    const key = `${currentIndex}:${currentQuestion.id}:${lang}`;
+    if (lastSpokenKeyRef.current === key) return;
+    lastSpokenKeyRef.current = key;
+    voiceNarrator.speakQuestion(
+      currentQuestion.text[lang],
+      currentQuestion.options[lang],
+      lang,
+      currentIndex + 1,
+      eliminatedOptions
+    );
+  }, [currentQuestion, currentIndex, lang, phase, voiceEnabled, audiencePoll, phoneModal, eliminatedOptions]);
 
   // 3-tier dynamic studio tension music bed
   useEffect(() => {
@@ -475,7 +495,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
           } else {
             soundEngine.playCorrect();
           }
-          if (voiceEnabled) voiceNarrator.speakOutcome(true, lang);
+          if (voiceEnabled) voiceNarrator.speakOutcome(true, lang, currentQuestion.explanation[lang]);
           setPhase('REVEALED');
         }
       } else if (shieldActive) {
@@ -494,7 +514,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
         setStreak(0);
         setLastSpeedBonus(false);
         soundEngine.playWrong();
-        if (voiceEnabled) voiceNarrator.speakOutcome(false, lang);
+        if (voiceEnabled) voiceNarrator.speakOutcome(false, lang, currentQuestion.explanation[lang]);
         setPhase('REVEALED');
       }
     }, 750);
@@ -874,19 +894,19 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
         </div>
       )}
 
-      <div className="relative z-10 mx-auto max-w-6xl px-4 py-4 sm:py-6">
+      <div className="relative z-10 mx-auto max-w-6xl px-3 sm:px-4 py-2.5 sm:py-6">
         {/* Compact Game HUD */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
-          <div className="flex items-center gap-3 text-sm text-slate-300">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pb-2.5 sm:pb-4 border-b border-white/10">
+          <div className="flex items-center gap-2 sm:gap-3 text-sm text-slate-300 min-w-0">
             <button
               onClick={onExit}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#0E1A30] text-slate-300 hover:text-white hover:border-white/25 transition-colors"
+              className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#0E1A30] text-slate-300 hover:text-white hover:border-white/25 transition-colors shrink-0"
               aria-label={t.backToMenu}
             >
               <LogOut className="w-4 h-4" />
             </button>
-            <div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs text-slate-400">
                 {mode === 'daily' && (
                   <>
                     <span className="text-[#F2C964] font-semibold">{t.dailyModeTag}</span>
@@ -899,16 +919,16 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                     <span aria-hidden="true">·</span>
                   </>
                 )}
-                <span>{t.categories[currentQuestion.category]}</span>
+                <span className="truncate max-w-[110px] sm:max-w-none">{t.categories[currentQuestion.category]}</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono-num text-[#F2C964] font-semibold">
+                <span className="font-mono-num text-[#F2C964] font-semibold whitespace-nowrap">
                   {t.questionLabel} {currentIndex + 1}/{totalQuestions}
                 </span>
                 {streak > 1 && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono-num text-amber-300 font-medium">
-                      {t.streakLabel} ×{streak}
+                    <span className="font-mono-num text-amber-300 font-medium whitespace-nowrap">
+                      ×{streak}
                     </span>
                   </>
                 )}
@@ -925,17 +945,17 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                   </>
                 )}
               </div>
-              <div className="text-base sm:text-lg font-display font-bold text-white font-mono-num">
+              <div className="text-sm sm:text-lg font-display font-bold text-white font-mono-num">
                 {formatCurrency(currentLevelInfo.amount * (doubleActive ? 2 : 1), lang)}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             {/* Studio Tension Music Toggle */}
             <button
               onClick={onToggleMusic}
-              className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 musicEnabled
                   ? 'border-[#E5B84B]/60 bg-[#E5B84B]/15 text-[#F2C964]'
                   : 'border-white/10 bg-[#0E1A30] text-slate-400 hover:text-white'
@@ -949,7 +969,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
             {/* Host MC Voice Toggle */}
             <button
               onClick={onToggleVoice}
-              className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 voiceEnabled
                   ? 'border-[#E5B84B]/60 bg-[#E5B84B]/15 text-[#F2C964]'
                   : 'border-white/10 bg-[#0E1A30] text-slate-400 hover:text-white'
@@ -975,7 +995,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                 soundEngine.playClick();
                 setHandsFreeEnabled((prev) => !prev);
               }}
-              className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 handsFreeEnabled
                   ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-300'
                   : 'border-white/10 bg-[#0E1A30] text-slate-300 hover:border-emerald-400/40 hover:text-white'
@@ -1001,16 +1021,18 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
             {/* Mobile Prize Ladder trigger */}
             <button
               onClick={() => setShowMobileLadder(true)}
-              className="lg:hidden min-h-[44px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              aria-label={t.prizeLadderTitle}
+              title={t.prizeLadderTitle}
+              className="lg:hidden min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <ListOrdered className="w-4 h-4 text-[#E5B84B]" />
-              {t.prizeLadderTitle}
+              <span className="hidden sm:inline">{t.prizeLadderTitle}</span>
             </button>
 
             {currentIndex > 0 && phase === 'ANSWERING' && (
               <button
                 onClick={handleWalkAway}
-                className="min-h-[44px] px-4 rounded-xl border border-white/15 bg-[#0E1A30] text-xs sm:text-sm font-medium text-slate-200 hover:border-[#E5B84B]/60 hover:text-[#F2C964] transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-xl border border-white/15 bg-[#0E1A30] text-[11px] sm:text-sm font-medium text-slate-200 hover:border-[#E5B84B]/60 hover:text-[#F2C964] transition-colors whitespace-nowrap shrink-0"
               >
                 {t.walkAway}
               </button>
@@ -1018,9 +1040,9 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-6 items-start">
+        <div className="mt-3 sm:mt-5 grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4 sm:gap-6 items-start">
           {/* Primary Arena Stage */}
-          <div className="space-y-5">
+          <div className="space-y-3 sm:space-y-5">
             {/* Timer Bar */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">
@@ -1146,19 +1168,78 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
             )}
 
             {/* Question Stage Card */}
-            <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-7">
-              <h2 className="question-text-lg text-lg sm:text-2xl font-display font-bold text-white leading-snug">
-                {currentQuestion.text[lang]}
-              </h2>
+            <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-3.5 sm:p-7">
+              <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+                <h2 className="question-text-lg text-base sm:text-2xl font-display font-bold text-white leading-snug">
+                  {currentQuestion.text[lang]}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    voiceNarrator.unlockSpeaker();
+                    if (narratorState === 'speaking' || narratorState === 'loading') {
+                      voiceNarrator.stop();
+                    } else {
+                      voiceNarrator.speakQuestion(
+                        currentQuestion.text[lang],
+                        currentQuestion.options[lang],
+                        lang,
+                        currentIndex + 1,
+                        eliminatedOptions,
+                        true
+                      );
+                    }
+                  }}
+                  className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                    narratorState !== 'idle'
+                      ? 'border-[#E5B84B]/60 bg-[#E5B84B]/15 text-[#F2C964]'
+                      : 'border-white/15 bg-[#060D1C] text-slate-200 hover:border-[#E5B84B]/50 hover:text-[#F2C964]'
+                  }`}
+                  title={
+                    narratorState !== 'idle'
+                      ? lang === 'vi'
+                        ? 'Dừng đọc câu hỏi'
+                        : 'Stop reading'
+                      : lang === 'vi'
+                        ? 'Đọc lại câu hỏi và đáp án'
+                        : 'Read question aloud'
+                  }
+                >
+                  {narratorState === 'loading' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : narratorState === 'speaking' ? (
+                    <VolumeX className="w-4 h-4" />
+                  ) : (
+                    <Volume2 className="w-4 h-4" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {narratorState === 'loading'
+                      ? lang === 'vi'
+                        ? 'Đang tải...'
+                        : 'Loading...'
+                      : narratorState === 'speaking'
+                        ? lang === 'vi'
+                          ? 'Dừng đọc'
+                          : 'Stop'
+                        : lang === 'vi'
+                          ? 'Đọc lại'
+                          : lang === 'ja'
+                            ? '読み上げ'
+                            : lang === 'es'
+                              ? 'Leer'
+                              : 'Read'}
+                  </span>
+                </button>
+              </div>
 
               {currentQuestion.visual && (
-                <div className="mt-4">
+                <div className="mt-3 sm:mt-4">
                   <QuestionVisual visual={currentQuestion.visual} lang={lang} />
                 </div>
               )}
 
               {hintVisible && (
-                <div className="mt-4 pt-4 border-t border-white/10 flex items-start gap-2.5 text-sm text-[#F8E2A0]">
+                <div className="mt-3 sm:mt-4 pt-3 sm:pt-4 border-t border-white/10 flex items-start gap-2 text-xs sm:text-sm text-[#F8E2A0]">
                   <Lightbulb className="w-4 h-4 text-[#E5B84B] shrink-0 mt-0.5" />
                   <div>
                     <span className="font-semibold">{t.hintTitle}: </span>
@@ -1168,7 +1249,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
               )}
 
               {shieldNotice && (
-                <div className="mt-4 pt-3 border-t border-sky-400/20 flex items-center gap-2 text-sm text-sky-300">
+                <div className="mt-3 pt-2.5 border-t border-sky-400/20 flex items-center gap-2 text-xs sm:text-sm text-sky-300">
                   <Shield className="w-4 h-4 shrink-0" />
                   <span>{t.shieldSaved}</span>
                 </div>
@@ -1176,7 +1257,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
             </div>
 
             {/* 4 Touch-Optimized Answer Buttons */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
               {currentQuestion.options[lang].map((opt, idx) => {
                 const isEliminated = eliminatedOptions.includes(idx);
                 const isSelected = selectedOption === idx;
@@ -1210,11 +1291,11 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                     key={idx}
                     disabled={isEliminated || phase !== 'ANSWERING'}
                     onClick={() => handleSelectOption(idx)}
-                    className={`min-h-[60px] w-full rounded-xl border px-4 py-3.5 text-left flex items-center justify-between gap-3 transition-colors duration-150 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#E5B84B] ${stateClasses}`}
+                    className={`min-h-[50px] sm:min-h-[60px] w-full rounded-xl border px-3 sm:px-4 py-2.5 sm:py-3.5 text-left flex items-center justify-between gap-2.5 sm:gap-3 transition-colors duration-150 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-[#E5B84B] ${stateClasses}`}
                   >
-                    <span className="flex items-center gap-3 min-w-0">
+                    <span className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                       <span
-                        className={`font-mono-num text-sm font-bold w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        className={`font-mono-num text-xs sm:text-sm font-bold w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center shrink-0 ${
                           isSelected && phase === 'LOCKED'
                             ? 'bg-[#060D1C] text-[#F2C964]'
                             : isSelected
@@ -1242,8 +1323,8 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
 
             {/* Confirm / Reveal Action Bar */}
             {phase === 'ANSWERING' && selectedOption !== null && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl bg-[#132340] border border-[#E5B84B]/35 px-5 py-4">
-                <p className="text-sm text-slate-200">
+              <div className="flex items-center justify-between gap-2.5 sm:gap-3 rounded-2xl bg-[#132340] border border-[#E5B84B]/35 px-3.5 sm:px-5 py-2.5 sm:py-4">
+                <p className="text-xs sm:text-sm text-slate-200 min-w-0">
                   {t.finalAnswerPrompt}{' '}
                   <strong className="text-[#F2C964]">
                     {OPTION_LETTERS[selectedOption]}
@@ -1251,7 +1332,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                 </p>
                 <button
                   onClick={handleConfirmAnswer}
-                  className="w-full sm:w-auto min-h-[48px] px-7 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964] transition-colors whitespace-nowrap shrink-0"
+                  className="min-h-[42px] sm:min-h-[48px] px-4 sm:px-7 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] transition-colors whitespace-nowrap shrink-0"
                 >
                   {t.confirmFinal}
                 </button>
@@ -1260,7 +1341,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
 
             {phase === 'REVEALED' && (
               <div
-                className={`rounded-2xl border p-5 space-y-4 ${
+                className={`rounded-2xl border p-3.5 sm:p-5 space-y-3 sm:space-y-4 ${
                   isCorrectRevealed
                     ? 'bg-emerald-950/40 border-emerald-500/40'
                     : 'bg-red-950/40 border-red-500/40'
@@ -1293,10 +1374,45 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
-                <p className="text-sm text-slate-300 leading-relaxed">
-                  <strong className="text-white">{t.explanationLabel}: </strong>
-                  {currentQuestion.explanation[lang]}
-                </p>
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    <strong className="text-white">{t.explanationLabel}: </strong>
+                    {currentQuestion.explanation[lang]}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (narratorState === 'speaking') {
+                        voiceNarrator.stop();
+                      } else {
+                        voiceNarrator.speakExplanation(currentQuestion.explanation[lang], lang, true);
+                      }
+                    }}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-sky-400/35 bg-sky-500/10 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    title={lang === 'vi' ? 'Đọc phần giải thích' : 'Read explanation aloud'}
+                  >
+                    {narratorState === 'loading' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : narratorState === 'speaking' ? (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {narratorState === 'speaking'
+                        ? lang === 'vi'
+                          ? 'Dừng'
+                          : 'Stop'
+                        : lang === 'vi'
+                          ? 'Đọc giải thích'
+                          : lang === 'ja'
+                            ? '解説を読む'
+                            : lang === 'es'
+                              ? 'Leer'
+                              : 'Read'}
+                    </span>
+                  </button>
+                </div>
                 <AiExplainCard
                   key={`${currentQuestion.id}-${lang}`}
                   question={currentQuestion}
@@ -1307,53 +1423,56 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
             )}
 
             {/* Lifelines & Tactical Support Items Row */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 pt-1 sm:pt-2">
               {/* Classic Lifelines */}
-              <div className="space-y-2.5">
-                <div className="text-xs font-medium text-slate-400">{t.lifelinesTitle}</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-2 gap-2">
+              <div className="space-y-1.5 sm:space-y-2.5">
+                <div className="text-[11px] sm:text-xs font-medium text-slate-400">{t.lifelinesTitle}</div>
+                <div className="grid grid-cols-4 md:grid-cols-2 gap-1.5 sm:gap-2">
                   <button
                     disabled={usedLifelines.fiftyFifty || phase !== 'ANSWERING'}
                     onClick={trigger5050}
-                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[42px] sm:min-h-[46px] px-2 sm:px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-[11px] sm:text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1 whitespace-nowrap"
                   >
                     <span className="font-mono-num font-bold text-[#E5B84B]">50:50</span>
                   </button>
                   <button
                     disabled={usedLifelines.phoneFriend || phase !== 'ANSWERING'}
                     onClick={triggerPhoneFriend}
-                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    title={t.lifelinePhone}
+                    className="min-h-[42px] sm:min-h-[46px] px-2 sm:px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-[11px] sm:text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1 whitespace-nowrap"
                   >
                     <Phone className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
-                    <span className="truncate">{t.lifelinePhone}</span>
+                    <span className="hidden sm:inline truncate">{t.lifelinePhone}</span>
                   </button>
                   <button
                     disabled={usedLifelines.askAudience || phase !== 'ANSWERING'}
                     onClick={triggerAudience}
-                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    title={t.lifelineAudience}
+                    className="min-h-[42px] sm:min-h-[46px] px-2 sm:px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-[11px] sm:text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1 whitespace-nowrap"
                   >
                     <Users className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
-                    <span className="truncate">{t.lifelineAudience}</span>
+                    <span className="hidden sm:inline truncate">{t.lifelineAudience}</span>
                   </button>
                   <button
                     disabled={usedLifelines.switchQuestion || phase !== 'ANSWERING'}
                     onClick={triggerSwitchQuestion}
-                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    title={t.lifelineSwitch}
+                    className="min-h-[42px] sm:min-h-[46px] px-2 sm:px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-[11px] sm:text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1 whitespace-nowrap"
                   >
                     <RefreshCw className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
-                    <span className="truncate">{t.lifelineSwitch}</span>
+                    <span className="hidden sm:inline truncate">{t.lifelineSwitch}</span>
                   </button>
                 </div>
               </div>
 
               {/* Tactical Support Items */}
-              <div className="space-y-2.5">
-                <div className="text-xs font-medium text-slate-400">{t.itemsTitle}</div>
-                <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5 sm:space-y-2.5">
+                <div className="text-[11px] sm:text-xs font-medium text-slate-400">{t.itemsTitle}</div>
+                <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                   <button
                     disabled={inventory.itemTimeFreeze <= 0 || timerFrozen || phase !== 'ANSWERING'}
                     onClick={() => triggerItem('timeFreeze')}
-                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-sky-400/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-2"
+                    className="min-h-[40px] sm:min-h-[46px] px-2.5 sm:px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-[11px] sm:text-xs font-medium text-slate-100 hover:border-sky-400/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-1.5"
                   >
                     <span className="inline-flex items-center gap-1.5 truncate">
                       <Snowflake className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -1365,7 +1484,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                   <button
                     disabled={inventory.itemSafetyShield <= 0 || shieldActive || phase !== 'ANSWERING'}
                     onClick={() => triggerItem('safetyShield')}
-                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-emerald-400/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-2"
+                    className="min-h-[40px] sm:min-h-[46px] px-2.5 sm:px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-[11px] sm:text-xs font-medium text-slate-100 hover:border-emerald-400/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-1.5"
                   >
                     <span className="inline-flex items-center gap-1.5 truncate">
                       <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -1377,7 +1496,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                   <button
                     disabled={inventory.itemDoublePrize <= 0 || doubleActive || phase !== 'ANSWERING'}
                     onClick={() => triggerItem('doublePrize')}
-                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-2"
+                    className="min-h-[40px] sm:min-h-[46px] px-2.5 sm:px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-[11px] sm:text-xs font-medium text-slate-100 hover:border-[#E5B84B]/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-1.5"
                   >
                     <span className="inline-flex items-center gap-1.5 truncate">
                       <Sparkles className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
@@ -1389,7 +1508,7 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                   <button
                     disabled={inventory.itemExpertHint <= 0 || hintVisible || phase !== 'ANSWERING'}
                     onClick={() => triggerItem('expertHint')}
-                    className="min-h-[46px] px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-xs font-medium text-slate-100 hover:border-amber-400/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-2"
+                    className="min-h-[40px] sm:min-h-[46px] px-2.5 sm:px-3 rounded-xl border border-white/10 bg-[#0E1A30] text-[11px] sm:text-xs font-medium text-slate-100 hover:border-amber-400/60 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-between gap-1.5"
                   >
                     <span className="inline-flex items-center gap-1.5 truncate">
                       <Lightbulb className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -1704,43 +1823,6 @@ export const SoloGameArena: React.FC<SoloGameArenaProps> = ({
                 )}
               </div>
             )}
-
-            {/* Shareable Winner Card PNG Export */}
-            <button
-              onClick={() =>
-                void downloadOrShareWinnerCard(
-                  {
-                    lang,
-                    playerName,
-                    clanTag: playerClanTag,
-                    modeTitle: mode === 'daily' ? t.dailyModeTag : t.brandName,
-                    headline:
-                      endReason === 'victory'
-                        ? t.victoryTitle
-                        : endReason === 'walkaway'
-                          ? t.walkAwayTitle
-                          : t.gameOverTitle,
-                    scoreValue: formatCurrency(finalSummary.prize, lang),
-                    stats: [
-                      { label: t.highestReached, value: `${finalSummary.level}/${totalQuestions}` },
-                      { label: t.goldEarned, value: `+${finalSummary.gold}G` },
-                      { label: t.streakLabel, value: `×${maxStreak}` },
-                    ],
-                  },
-                  'trieu-phu-solo'
-                )
-              }
-              className="w-full min-h-[42px] px-4 rounded-xl border border-[#E5B84B]/45 bg-[#E5B84B]/12 text-[#F2C964] hover:bg-[#E5B84B]/22 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-            >
-              <Download className="w-4 h-4" />
-              {lang === 'vi'
-                ? 'Tải / Chia sẻ Ảnh Chiến Tích PNG'
-                : lang === 'ja'
-                  ? '戦績ポスターPNGを保存・共有'
-                  : lang === 'es'
-                    ? 'Descargar / Compartir Póster PNG'
-                    : 'Download / Share Winner Card PNG'}
-            </button>
 
             {/* Shareable Winner Card PNG Export */}
             <button

@@ -132,7 +132,7 @@ export async function synthesizeMcSpeech(
   lang: Language,
   persona: McPersona | 'expert' = 'formal'
 ): Promise<string> {
-  const cleanText = textRaw.trim().replace(/\s+/g, ' ').slice(0, 420);
+  const cleanText = textRaw.trim().replace(/\s+/g, ' ').slice(0, 900);
   if (!cleanText) {
     throw new Error('Text is required for speech synthesis.');
   }
@@ -156,22 +156,39 @@ export async function synthesizeMcSpeech(
   }
 
   const ttsAi = getTtsClient();
+  const langName = LANG_NAMES[lang] ?? 'Vietnamese';
   let voiceName = 'Kore';
+  let styleDirective = `Clear, articulate ${langName} television quiz show host, warm and measured pacing`;
   if (persona === 'playful') {
     voiceName = 'Puck';
+    styleDirective = `Upbeat, cheerful, energetic ${langName} game show host with lively intonation`;
   } else if (persona === 'dramatic') {
     voiceName = 'Charon';
+    styleDirective = `Deep, suspenseful, dramatic ${langName} prime-time quiz host building tension`;
   } else if (persona === 'expert') {
     voiceName = 'Fenrir';
-  } else {
-    voiceName = lang === 'ja' ? 'Aoede' : 'Kore';
+    styleDirective = `Calm, knowledgeable ${langName} academic advisor speaking clearly over a studio phone line`;
+  } else if (lang === 'ja') {
+    voiceName = 'Zephyr';
   }
 
   let response;
   try {
     response = await ttsAi.models.generateContent({
       model: 'gemini-3.8-flash-lite-tts',
-      contents: cleanText,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: cleanText,
+              speechMetadata: {
+                style: styleDirective,
+              },
+            },
+          ],
+        },
+      ],
       config: {
         responseModalities: ['AUDIO'],
         speechConfig: {
@@ -203,7 +220,7 @@ export async function synthesizeMcSpeech(
   const parts = response.candidates?.[0]?.content?.parts ?? [];
   const audioPart = parts.find((p) => p.inlineData?.data);
   const audioBase64 = audioPart?.inlineData?.data;
-  if (!audioBase64) {
+  if (!audioBase64 || audioBase64.length < 64) {
     throw new Error('TTS model did not return audio data.');
   }
 

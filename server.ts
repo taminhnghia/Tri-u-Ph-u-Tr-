@@ -154,6 +154,7 @@ const sharedDecksStore = new Map<string, StoredCommunityDeck>();
 const ghostChallengesStore = new Map<string, GhostChallengeRun>();
 const GHOST_DATA_DIR = path.join(__dirname, '.data');
 const GHOST_DATA_FILE = path.join(GHOST_DATA_DIR, 'ghosts.json');
+const SHARED_DECKS_DATA_FILE = path.join(GHOST_DATA_DIR, 'shared-decks.json');
 
 function loadPersistedGhosts(): void {
   try {
@@ -187,6 +188,45 @@ function persistGhostsToDisk(): void {
     fs.renameSync(tmpPath, GHOST_DATA_FILE);
   } catch (err) {
     console.warn('Could not persist ghost duels to disk:', err);
+  }
+}
+
+function loadPersistedSharedDecks(): void {
+  try {
+    if (!fs.existsSync(SHARED_DECKS_DATA_FILE)) return;
+    const raw = fs.readFileSync(SHARED_DECKS_DATA_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return;
+    for (const item of parsed.slice(-200)) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as { code?: unknown; entry?: StoredCommunityDeck };
+      if (
+        typeof rec.code === 'string' &&
+        rec.entry &&
+        typeof rec.entry === 'object' &&
+        rec.entry.pack &&
+        Array.isArray(rec.entry.pack.questions)
+      ) {
+        sharedDecksStore.set(rec.code.toUpperCase(), rec.entry);
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load persisted shared decks:', err);
+  }
+}
+
+function persistSharedDecksToDisk(): void {
+  try {
+    fs.mkdirSync(GHOST_DATA_DIR, { recursive: true });
+    const customEntries = Array.from(sharedDecksStore.entries())
+      .filter(([, entry]) => !entry.isFeatured)
+      .slice(-200)
+      .map(([code, entry]) => ({ code, entry }));
+    const tmpPath = `${SHARED_DECKS_DATA_FILE}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(customEntries), 'utf8');
+    fs.renameSync(tmpPath, SHARED_DECKS_DATA_FILE);
+  } catch (err) {
+    console.warn('Could not persist shared decks to disk:', err);
   }
 }
 
@@ -310,6 +350,7 @@ function seedFeaturedCommunityDecks(): void {
 }
 
 seedFeaturedCommunityDecks();
+loadPersistedSharedDecks();
 
 function sanitizeFrame(value: unknown): AvatarFrameId {
   if (
@@ -982,8 +1023,21 @@ async function startServer() {
   app.use(express.json({ limit: '512kb' }));
 
   const aiRateLimiter = createIpRateLimiter(15, 60_000);
+  const ttsRateLimiter = createIpRateLimiter(45, 60_000);
   const writeRateLimiter = createIpRateLimiter(30, 60_000);
-  app.use('/api/ai', aiRateLimiter);
+
+  // Server-side LRU cache for MC Voice WAV responses (saves Gemini quota & speeds up classroom/repeat reads)
+  const ttsAudioCache = new Map<string, { audioBase64: string; expiresAt: number }>();
+  const TTS_CACHE_MAX_ENTRIES = 250;
+  const TTS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+  app.use('/api/ai', (req, res, next) => {
+    if (req.path === '/tts') {
+      ttsRateLimiter(req, res, next);
+      return;
+    }
+    aiRateLimiter(req, res, next);
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, activeRooms: rooms.size, sharedDecks: sharedDecksStore.size });
@@ -1137,7 +1191,7 @@ async function startServer() {
   app.post('/api/ai/tts', async (req, res) => {
     try {
       const body = (req.body ?? {}) as { text?: unknown; lang?: unknown; persona?: unknown };
-      const text = typeof body.text === 'string' ? body.text.trim().slice(0, 420) : '';
+      const text = typeof body.text === 'string' ? body.text.trim().slice(0, 900) : '';
       const lang = sanitizeLang(body.lang);
       const persona: McPersona =
         body.persona === 'playful' || body.persona === 'dramatic' ? body.persona : 'formal';
@@ -1145,7 +1199,29 @@ async function startServer() {
         res.status(400).json({ error: 'Text is required for TTS.' });
         return;
       }
+
+      const cacheKey = `${lang}|${persona}|${text}`;
+      const now = Date.now();
+      const cached = ttsAudioCache.get(cacheKey);
+      if (cached && cached.expiresAt > now) {
+        // Refresh LRU order
+        ttsAudioCache.delete(cacheKey);
+        ttsAudioCache.set(cacheKey, cached);
+        res.setHeader('X-TTS-Cache', 'HIT');
+        res.json({ audioBase64: cached.audioBase64, mimeType: 'audio/wav' });
+        return;
+      }
+      if (cached) {
+        ttsAudioCache.delete(cacheKey);
+      }
+
       const audioBase64 = await synthesizeMcSpeech(text, lang, persona);
+      if (ttsAudioCache.size >= TTS_CACHE_MAX_ENTRIES) {
+        const oldestKey = ttsAudioCache.keys().next().value;
+        if (oldestKey) ttsAudioCache.delete(oldestKey);
+      }
+      ttsAudioCache.set(cacheKey, { audioBase64, expiresAt: now + TTS_CACHE_TTL_MS });
+      res.setHeader('X-TTS-Cache', 'MISS');
       res.json({ audioBase64, mimeType: 'audio/wav' });
     } catch (err) {
       if (err instanceof TtsQuotaError) {
@@ -1312,6 +1388,7 @@ async function startServer() {
       return;
     }
     entry.likes += 1;
+    if (!entry.isFeatured) persistSharedDecksToDisk();
     res.json({ shareCode: code, likes: entry.likes });
   });
 
@@ -1369,6 +1446,7 @@ async function startServer() {
       isFeatured: false,
       createdAt: new Date().toISOString(),
     });
+    persistSharedDecksToDisk();
     res.json({ shareCode, pack: storedPack });
   });
 
@@ -2075,6 +2153,11 @@ async function startServer() {
     }
   }, 10 * 60 * 1000);
 
+  // Return structured JSON 404 for unknown API paths instead of SPA HTML fallback
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -2089,14 +2172,24 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    const distAssetsPrefix = `${path.join(distPath, 'assets')}${path.sep}`;
     app.use(
       express.static(distPath, {
-        maxAge: '1y',
-        immutable: true,
         setHeaders(res, filePath) {
-          if (filePath.endsWith('.html') || filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js')) {
-            res.setHeader('Cache-Control', 'no-cache');
+          if (filePath.startsWith(distAssetsPrefix)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            return;
           }
+          if (
+            filePath.endsWith('.html') ||
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('registerSW.js') ||
+            filePath.endsWith('manifest.webmanifest')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache');
+            return;
+          }
+          res.setHeader('Cache-Control', 'public, max-age=3600');
         },
       })
     );
@@ -2105,6 +2198,34 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  // Final Express error handler — never leak internal stack traces to clients
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      const status =
+        typeof err === 'object' &&
+        err !== null &&
+        'status' in err &&
+        typeof (err as { status?: unknown }).status === 'number'
+          ? (err as { status: number }).status
+          : 500;
+      const safeMessage =
+        status >= 400 && status < 500 && err instanceof Error
+          ? err.message
+          : 'Internal server error.';
+      if (status >= 500) {
+        console.error('Unhandled Express error:', err instanceof Error ? err.message : err);
+      }
+      if (!res.headersSent) {
+        res.status(status).json({ error: safeMessage });
+      }
+    }
+  );
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Millionaire Arena server listening on http://0.0.0.0:${PORT}`);

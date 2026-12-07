@@ -43,6 +43,8 @@ import type {
   QuestionPackFull,
   RewardDefinition,
   StudioThemeId,
+  TransactionRecord,
+  TransactionType,
   UserProfileData,
 } from '../types/game.ts';
 
@@ -290,7 +292,7 @@ function sanitizeProfileFields(user: User, input: UserProfileData) {
     achievements: sanitizeStringList(input.achievements ?? [], 40),
     equippedFrame: sanitizeFrame(input.equippedFrame),
     blitzBestScore: clampInt(input.blitzBestScore ?? 0, 0, 1_000_000),
-    royaleWins: clampInt(input.royaleWins ?? 0, 0, 100_000),
+    royaleWins: clampInt(input.royaleWins ?? 0, 0, 10_000),
     clanId: sanitizeClanId(input.clanId),
     clanTag: sanitizeClanTag(input.clanTag),
     lastClanChestWeek: sanitizeDateKey(input.lastClanChestWeek),
@@ -330,22 +332,49 @@ export async function loadOrCreateUserProfile(
 
   if (existingSnap.exists()) {
     const cloud = existingSnap.data() as Partial<UserProfileData>;
+    // Detect a brand-new untouched guest profile on a fresh device so its 500 starter Gold
+    // and starter items never inflate or overwrite an existing account's spent balance.
+    const isUntouchedFreshGuest =
+      localState.uid.startsWith('guest_') &&
+      localState.gamesPlayed === 0 &&
+      localState.bestScore === 0 &&
+      localState.unlockedRewards.length === 0 &&
+      localState.achievements.length === 0 &&
+      (localState.unlockedThemes?.length ?? 1) <= 1 &&
+      (localState.claimedSeasonTiers?.length ?? 0) === 0;
+
     const merged: UserProfileData = {
       uid: user.uid,
       displayName: cloud.displayName || user.displayName || localState.displayName || 'Player',
       email: user.email || cloud.email || '',
       photoUrl: user.photoURL || cloud.photoUrl || '',
-      goldCoins: Math.max(cloud.goldCoins ?? 0, localState.goldCoins ?? 0),
+      goldCoins: isUntouchedFreshGuest
+        ? (cloud.goldCoins ?? 500)
+        : Math.max(cloud.goldCoins ?? 0, localState.goldCoins ?? 0),
       bestScore: Math.max(cloud.bestScore ?? 0, localState.bestScore ?? 0),
       totalWins: Math.max(cloud.totalWins ?? 0, localState.totalWins ?? 0),
       gamesPlayed: Math.max(cloud.gamesPlayed ?? 0, localState.gamesPlayed ?? 0),
       highestLevel: Math.max(cloud.highestLevel ?? 0, localState.highestLevel ?? 0),
-      winStreak: Math.max(cloud.winStreak ?? 0, localState.winStreak ?? 0),
-      preferredLang: sanitizeLang(localState.preferredLang || cloud.preferredLang || 'vi'),
-      itemTimeFreeze: Math.max(cloud.itemTimeFreeze ?? 0, localState.itemTimeFreeze ?? 0),
-      itemSafetyShield: Math.max(cloud.itemSafetyShield ?? 0, localState.itemSafetyShield ?? 0),
-      itemDoublePrize: Math.max(cloud.itemDoublePrize ?? 0, localState.itemDoublePrize ?? 0),
-      itemExpertHint: Math.max(cloud.itemExpertHint ?? 0, localState.itemExpertHint ?? 0),
+      winStreak: isUntouchedFreshGuest
+        ? (cloud.winStreak ?? 0)
+        : Math.max(cloud.winStreak ?? 0, localState.winStreak ?? 0),
+      preferredLang: sanitizeLang(
+        isUntouchedFreshGuest
+          ? cloud.preferredLang || localState.preferredLang || 'vi'
+          : localState.preferredLang || cloud.preferredLang || 'vi'
+      ),
+      itemTimeFreeze: isUntouchedFreshGuest
+        ? (cloud.itemTimeFreeze ?? 0)
+        : Math.max(cloud.itemTimeFreeze ?? 0, localState.itemTimeFreeze ?? 0),
+      itemSafetyShield: isUntouchedFreshGuest
+        ? (cloud.itemSafetyShield ?? 0)
+        : Math.max(cloud.itemSafetyShield ?? 0, localState.itemSafetyShield ?? 0),
+      itemDoublePrize: isUntouchedFreshGuest
+        ? (cloud.itemDoublePrize ?? 0)
+        : Math.max(cloud.itemDoublePrize ?? 0, localState.itemDoublePrize ?? 0),
+      itemExpertHint: isUntouchedFreshGuest
+        ? (cloud.itemExpertHint ?? 0)
+        : Math.max(cloud.itemExpertHint ?? 0, localState.itemExpertHint ?? 0),
       unlockedRewards: sanitizeStringList([...(cloud.unlockedRewards || []), ...(localState.unlockedRewards || [])], 40),
       downloadedPackIds: sanitizeStringList(
         [
@@ -355,7 +384,9 @@ export async function loadOrCreateUserProfile(
         ],
         60
       ),
-      pvpRating: Math.max(cloud.pvpRating ?? 1000, localState.pvpRating ?? 1000),
+      pvpRating: isUntouchedFreshGuest
+        ? (cloud.pvpRating ?? 1000)
+        : Math.max(cloud.pvpRating ?? 1000, localState.pvpRating ?? 1000),
       loginStreak: Math.max(cloud.loginStreak ?? 0, localState.loginStreak ?? 0),
       lastCheckInDate:
         (localState.lastCheckInDate || '') > (cloud.lastCheckInDate || '')
@@ -367,7 +398,7 @@ export async function loadOrCreateUserProfile(
           : sanitizeDateKey(cloud.lastDailyDate),
       achievements: sanitizeStringList([...(cloud.achievements || []), ...(localState.achievements || [])], 40),
       equippedFrame: sanitizeFrame(
-        localState.equippedFrame && localState.equippedFrame !== 'default'
+        !isUntouchedFreshGuest && localState.equippedFrame && localState.equippedFrame !== 'default'
           ? localState.equippedFrame
           : cloud.equippedFrame
       ),
@@ -389,12 +420,12 @@ export async function loadOrCreateUserProfile(
         ...(localState.unlockedThemes || []),
       ]),
       equippedTheme: sanitizeTheme(
-        localState.equippedTheme && localState.equippedTheme !== 'classic_gold'
+        !isUntouchedFreshGuest && localState.equippedTheme && localState.equippedTheme !== 'classic_gold'
           ? localState.equippedTheme
           : cloud.equippedTheme
       ),
       equippedTitle: sanitizeTitle(
-        localState.equippedTitle && localState.equippedTitle !== 'none'
+        !isUntouchedFreshGuest && localState.equippedTitle && localState.equippedTitle !== 'none'
           ? localState.equippedTitle
           : cloud.equippedTitle
       ),
@@ -410,7 +441,9 @@ export async function loadOrCreateUserProfile(
       battleCry: sanitizeBattleCry(cloud.battleCry || localState.battleCry),
     };
 
-    await syncUserProfileToCloud(user, merged);
+    if (!isUntouchedFreshGuest) {
+      await syncUserProfileToCloud(user, merged);
+    }
     return merged;
   }
 
@@ -562,45 +595,107 @@ async function executeSyncUserProfileToCloud(
     handleFirestoreError(error, OperationType.GET, userPath);
   }
 
+  // Defensive monotonic protection: never regress permanent unlocks or career progress
+  // on an existing cloud profile, even if a stale browser tab or app update syncs out of order.
+  const cloudNum = (key: string): number => {
+    const v = userSnapData?.[key];
+    return typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0;
+  };
+  const cloudStrList = (key: string): string[] => {
+    const v = userSnapData?.[key];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  };
+  const cloudNumList = (key: string): number[] => {
+    const v = userSnapData?.[key];
+    return Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : [];
+  };
+
+  const existingGold = userSnapData && typeof userSnapData.goldCoins === 'number'
+    ? Math.floor(userSnapData.goldCoins)
+    : null;
+  const safeGoldCoins =
+    existingGold !== null
+      ? Math.min(sanitized.goldCoins, existingGold + 100_000)
+      : sanitized.goldCoins;
+
+  const protectedSanitized = userSnapData
+    ? {
+        ...sanitized,
+        goldCoins: clampInt(safeGoldCoins, 0, 100_000_000),
+        bestScore: Math.max(sanitized.bestScore, cloudNum('bestScore')),
+        totalWins: Math.max(sanitized.totalWins, cloudNum('totalWins')),
+        gamesPlayed: Math.max(sanitized.gamesPlayed, cloudNum('gamesPlayed')),
+        highestLevel: Math.max(sanitized.highestLevel, cloudNum('highestLevel')),
+        blitzBestScore: Math.max(sanitized.blitzBestScore, cloudNum('blitzBestScore')),
+        royaleWins: Math.max(sanitized.royaleWins, cloudNum('royaleWins')),
+        seasonXp: Math.max(sanitized.seasonXp, cloudNum('seasonXp')),
+        tournamentCups: Math.max(sanitized.tournamentCups, cloudNum('tournamentCups')),
+        endlessBestStreak: Math.max(sanitized.endlessBestStreak, cloudNum('endlessBestStreak')),
+        summitBestScore: Math.max(sanitized.summitBestScore, cloudNum('summitBestScore')),
+        jeopardyBestScore: Math.max(sanitized.jeopardyBestScore, cloudNum('jeopardyBestScore')),
+        worldTourStars: Math.max(sanitized.worldTourStars, cloudNum('worldTourStars')),
+        unlockedRewards: sanitizeStringList(
+          [...cloudStrList('unlockedRewards'), ...sanitized.unlockedRewards],
+          40
+        ),
+        achievements: sanitizeStringList(
+          [...cloudStrList('achievements'), ...sanitized.achievements],
+          40
+        ),
+        claimedSeasonTiers: sanitizeTierList([
+          ...cloudNumList('claimedSeasonTiers'),
+          ...sanitized.claimedSeasonTiers,
+        ]),
+        unlockedThemes: sanitizeThemeList([
+          ...cloudStrList('unlockedThemes'),
+          ...sanitized.unlockedThemes,
+        ]),
+        defeatedBosses: sanitizeStringList(
+          [...cloudStrList('defeatedBosses'), ...sanitized.defeatedBosses],
+          15
+        ),
+      }
+    : sanitized;
+
   const mutableUserFields = {
-    displayName: sanitized.displayName,
-    photoUrl: sanitized.photoUrl,
-    goldCoins: sanitized.goldCoins,
-    bestScore: sanitized.bestScore,
-    totalWins: sanitized.totalWins,
-    gamesPlayed: sanitized.gamesPlayed,
-    highestLevel: sanitized.highestLevel,
-    winStreak: sanitized.winStreak,
-    preferredLang: sanitized.preferredLang,
-    itemTimeFreeze: sanitized.itemTimeFreeze,
-    itemSafetyShield: sanitized.itemSafetyShield,
-    itemDoublePrize: sanitized.itemDoublePrize,
-    itemExpertHint: sanitized.itemExpertHint,
-    unlockedRewards: sanitized.unlockedRewards,
-    downloadedPackIds: sanitized.downloadedPackIds,
-    pvpRating: sanitized.pvpRating,
-    loginStreak: sanitized.loginStreak,
-    lastCheckInDate: sanitized.lastCheckInDate,
-    lastDailyDate: sanitized.lastDailyDate,
-    achievements: sanitized.achievements,
-    equippedFrame: sanitized.equippedFrame,
-    blitzBestScore: sanitized.blitzBestScore,
-    royaleWins: sanitized.royaleWins,
-    clanId: sanitized.clanId,
-    clanTag: sanitized.clanTag,
-    lastClanChestWeek: sanitized.lastClanChestWeek,
-    seasonXp: sanitized.seasonXp,
-    claimedSeasonTiers: sanitized.claimedSeasonTiers,
-    unlockedThemes: sanitized.unlockedThemes,
-    equippedTheme: sanitized.equippedTheme,
-    equippedTitle: sanitized.equippedTitle,
-    defeatedBosses: sanitized.defeatedBosses,
-    tournamentCups: sanitized.tournamentCups,
-    endlessBestStreak: sanitized.endlessBestStreak,
-    summitBestScore: sanitized.summitBestScore,
-    jeopardyBestScore: sanitized.jeopardyBestScore,
-    worldTourStars: sanitized.worldTourStars,
-    battleCry: sanitized.battleCry,
+    displayName: protectedSanitized.displayName,
+    photoUrl: protectedSanitized.photoUrl,
+    goldCoins: protectedSanitized.goldCoins,
+    bestScore: protectedSanitized.bestScore,
+    totalWins: protectedSanitized.totalWins,
+    gamesPlayed: protectedSanitized.gamesPlayed,
+    highestLevel: protectedSanitized.highestLevel,
+    winStreak: protectedSanitized.winStreak,
+    preferredLang: protectedSanitized.preferredLang,
+    itemTimeFreeze: protectedSanitized.itemTimeFreeze,
+    itemSafetyShield: protectedSanitized.itemSafetyShield,
+    itemDoublePrize: protectedSanitized.itemDoublePrize,
+    itemExpertHint: protectedSanitized.itemExpertHint,
+    unlockedRewards: protectedSanitized.unlockedRewards,
+    downloadedPackIds: protectedSanitized.downloadedPackIds,
+    pvpRating: protectedSanitized.pvpRating,
+    loginStreak: protectedSanitized.loginStreak,
+    lastCheckInDate: protectedSanitized.lastCheckInDate,
+    lastDailyDate: protectedSanitized.lastDailyDate,
+    achievements: protectedSanitized.achievements,
+    equippedFrame: protectedSanitized.equippedFrame,
+    blitzBestScore: protectedSanitized.blitzBestScore,
+    royaleWins: protectedSanitized.royaleWins,
+    clanId: protectedSanitized.clanId,
+    clanTag: protectedSanitized.clanTag,
+    lastClanChestWeek: protectedSanitized.lastClanChestWeek,
+    seasonXp: protectedSanitized.seasonXp,
+    claimedSeasonTiers: protectedSanitized.claimedSeasonTiers,
+    unlockedThemes: protectedSanitized.unlockedThemes,
+    equippedTheme: protectedSanitized.equippedTheme,
+    equippedTitle: protectedSanitized.equippedTitle,
+    defeatedBosses: protectedSanitized.defeatedBosses,
+    tournamentCups: protectedSanitized.tournamentCups,
+    endlessBestStreak: protectedSanitized.endlessBestStreak,
+    summitBestScore: protectedSanitized.summitBestScore,
+    jeopardyBestScore: protectedSanitized.jeopardyBestScore,
+    worldTourStars: protectedSanitized.worldTourStars,
+    battleCry: protectedSanitized.battleCry,
     updatedAt: serverTimestamp(),
   };
 
@@ -616,8 +711,8 @@ async function executeSyncUserProfileToCloud(
     try {
       if (needsMigration) {
         await setDoc(userRef, {
-          ...sanitized,
-          email: hasValidEmail ? String(userSnapData.email) : sanitized.email,
+          ...protectedSanitized,
+          email: hasValidEmail ? String(userSnapData.email) : protectedSanitized.email,
           createdAt: hasValidCreatedAt ? userSnapData.createdAt : serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -639,8 +734,8 @@ async function executeSyncUserProfileToCloud(
           const freshUidOk = freshData.uid === user.uid;
           if (freshExtra || !freshCreatedOk || !freshEmailOk || !freshUidOk) {
             await setDoc(userRef, {
-              ...sanitized,
-              email: freshEmailOk ? String(freshData.email) : sanitized.email,
+              ...protectedSanitized,
+              email: freshEmailOk ? String(freshData.email) : protectedSanitized.email,
               createdAt: freshCreatedOk ? freshData.createdAt : serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
@@ -721,26 +816,26 @@ async function executeSyncUserProfileToCloud(
   }
 
   const lbBase = {
-    displayName: sanitized.displayName,
-    photoUrl: sanitized.photoUrl,
-    bestScore: sanitized.bestScore,
-    totalWins: sanitized.totalWins,
-    highestLevel: sanitized.highestLevel,
-    rankTier: computeRankTier(sanitized.bestScore, sanitized.highestLevel),
-    preferredLang: sanitized.preferredLang,
-    pvpRating: sanitized.pvpRating,
-    equippedFrame: sanitized.equippedFrame,
-    clanTag: sanitized.clanTag,
-    blitzBestScore: sanitized.blitzBestScore,
-    royaleWins: sanitized.royaleWins,
-    equippedTitle: sanitized.equippedTitle,
-    seasonLevel: computeSeasonLevel(sanitized.seasonXp),
-    tournamentCups: sanitized.tournamentCups,
-    endlessBestStreak: sanitized.endlessBestStreak,
-    summitBestScore: sanitized.summitBestScore,
-    jeopardyBestScore: sanitized.jeopardyBestScore,
-    worldTourStars: sanitized.worldTourStars,
-    battleCry: sanitized.battleCry,
+    displayName: protectedSanitized.displayName,
+    photoUrl: protectedSanitized.photoUrl,
+    bestScore: protectedSanitized.bestScore,
+    totalWins: protectedSanitized.totalWins,
+    highestLevel: protectedSanitized.highestLevel,
+    rankTier: computeRankTier(protectedSanitized.bestScore, protectedSanitized.highestLevel),
+    preferredLang: protectedSanitized.preferredLang,
+    pvpRating: protectedSanitized.pvpRating,
+    equippedFrame: protectedSanitized.equippedFrame,
+    clanTag: protectedSanitized.clanTag,
+    blitzBestScore: protectedSanitized.blitzBestScore,
+    royaleWins: protectedSanitized.royaleWins,
+    equippedTitle: protectedSanitized.equippedTitle,
+    seasonLevel: computeSeasonLevel(protectedSanitized.seasonXp),
+    tournamentCups: protectedSanitized.tournamentCups,
+    endlessBestStreak: protectedSanitized.endlessBestStreak,
+    summitBestScore: protectedSanitized.summitBestScore,
+    jeopardyBestScore: protectedSanitized.jeopardyBestScore,
+    worldTourStars: protectedSanitized.worldTourStars,
+    battleCry: protectedSanitized.battleCry,
     updatedAt: serverTimestamp(),
   };
 
@@ -876,6 +971,84 @@ export async function fetchClaimedRewardIds(user: User): Promise<string[]> {
       return [];
     }
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+// --- Immutable Append-Only User Transaction Ledger ---
+
+const VALID_TX_TYPES = new Set<TransactionType>([
+  'shop_item',
+  'theme_unlock',
+  'streak_freeze',
+  'reward_claim',
+  'season_tier',
+  'daily_checkin',
+  'daily_quest',
+  'weekly_goal',
+  'clan_chest',
+  'wheel_spin',
+  'match_reward',
+]);
+
+export async function recordTransactionInCloud(
+  user: User,
+  tx: TransactionRecord
+): Promise<void> {
+  const safeTxId = tx.txId.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 64);
+  if (safeTxId.length < 4) return;
+  const safeType: TransactionType = VALID_TX_TYPES.has(tx.type) ? tx.type : 'match_reward';
+  const txRef = doc(db, 'users', user.uid, 'transactions', safeTxId);
+  try {
+    await setDoc(txRef, {
+      txId: safeTxId,
+      userId: user.uid,
+      type: safeType,
+      label: tx.label.trim().slice(0, 120) || safeType,
+      goldDelta: clampInt(tx.goldDelta, -1_000_000, 1_000_000),
+      balanceAfter: clampInt(tx.balanceAfter, 0, 100_000_000),
+      itemRef: (tx.itemRef ?? '').trim().slice(0, 64),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (isTransientOfflineError(error)) return;
+    // Non-blocking audit log write; never crash gameplay if network drops mid-write
+    console.warn('Transaction cloud audit write skipped:', error);
+  }
+}
+
+export async function fetchUserTransactions(user: User): Promise<TransactionRecord[]> {
+  try {
+    const txQuery = query(
+      collection(db, 'users', user.uid, 'transactions'),
+      where('userId', '==', user.uid),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    const snap = await getDocs(txQuery);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const rawType = String(data.type ?? 'match_reward') as TransactionType;
+      const createdAtIso =
+        data.createdAt instanceof Timestamp
+          ? data.createdAt.toDate().toISOString()
+          : new Date().toISOString();
+      return {
+        txId: String(data.txId ?? d.id),
+        userId: String(data.userId ?? user.uid),
+        type: VALID_TX_TYPES.has(rawType) ? rawType : 'match_reward',
+        label: String(data.label ?? ''),
+        goldDelta: Number(data.goldDelta ?? 0),
+        balanceAfter: Number(data.balanceAfter ?? 0),
+        itemRef: typeof data.itemRef === 'string' && data.itemRef ? data.itemRef : undefined,
+        createdAt: createdAtIso,
+      };
+    });
+  } catch (error) {
+    if (isTransientOfflineError(error)) {
+      return [];
+    }
+    console.warn('Could not fetch cloud transaction history:', error);
+    return [];
   }
 }
 

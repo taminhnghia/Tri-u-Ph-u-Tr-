@@ -72,6 +72,14 @@ service cloud.firestore {
       ];
     }
 
+    function isValidTransactionType(txType) {
+      return txType is string && txType.size() <= 24 && txType in [
+        'shop_item', 'theme_unlock', 'streak_freeze', 'reward_claim',
+        'season_tier', 'daily_checkin', 'daily_quest', 'weekly_goal',
+        'clan_chest', 'wheel_spin', 'match_reward'
+      ];
+    }
+
     function isBoundedStringList(arr, maxLen) {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 64));
     }
@@ -99,6 +107,31 @@ service cloud.firestore {
           'summitBestScore', 'jeopardyBestScore', 'worldTourStars', 'battleCry',
           'createdAt', 'updatedAt'
         ]);
+    }
+
+    // --- Production User Data Lock Helpers (Monotonic Protection) ---
+    function preservesOwnedAssets() {
+      return (!('unlockedRewards' in existing()) || incoming().unlockedRewards.hasAll(existing().unlockedRewards)) &&
+        (!('unlockedThemes' in existing()) || incoming().unlockedThemes.hasAll(existing().unlockedThemes)) &&
+        (!('achievements' in existing()) || incoming().achievements.hasAll(existing().achievements)) &&
+        (!('claimedSeasonTiers' in existing()) || incoming().claimedSeasonTiers.hasAll(existing().claimedSeasonTiers)) &&
+        (!('defeatedBosses' in existing()) || incoming().defeatedBosses.hasAll(existing().defeatedBosses));
+    }
+
+    function preservesCareerProgress() {
+      return (!('gamesPlayed' in existing()) || incoming().gamesPlayed >= existing().gamesPlayed) &&
+        (!('totalWins' in existing()) || incoming().totalWins >= existing().totalWins) &&
+        (!('bestScore' in existing()) || incoming().bestScore >= existing().bestScore) &&
+        (!('highestLevel' in existing()) || incoming().highestLevel >= existing().highestLevel) &&
+        (!('seasonXp' in existing()) || incoming().seasonXp >= existing().seasonXp) &&
+        (!('tournamentCups' in existing()) || incoming().tournamentCups >= existing().tournamentCups) &&
+        (!('blitzBestScore' in existing()) || incoming().blitzBestScore >= existing().blitzBestScore) &&
+        (!('royaleWins' in existing()) || incoming().royaleWins >= existing().royaleWins) &&
+        (!('endlessBestStreak' in existing()) || incoming().endlessBestStreak >= existing().endlessBestStreak) &&
+        (!('summitBestScore' in existing()) || incoming().summitBestScore >= existing().summitBestScore) &&
+        (!('jeopardyBestScore' in existing()) || incoming().jeopardyBestScore >= existing().jeopardyBestScore) &&
+        (!('worldTourStars' in existing()) || incoming().worldTourStars >= existing().worldTourStars) &&
+        (!('goldCoins' in existing()) || incoming().goldCoins <= existing().goldCoins + 100000);
     }
 
     // --- Validation Blueprints (Pillar 2) ---
@@ -147,6 +180,24 @@ service cloud.firestore {
         data.battleCry is string && data.battleCry.size() <= 60 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'txId', 'userId', 'type', 'label', 'goldDelta', 'balanceAfter', 'itemRef', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'txId', 'userId', 'type', 'label', 'goldDelta', 'balanceAfter', 'itemRef', 'createdAt'
+        ]) &&
+        isValidId(data.txId) && data.txId.size() <= 64 &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidTransactionType(data.type) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        data.goldDelta is int && data.goldDelta >= -1000000 && data.goldDelta <= 1000000 &&
+        data.balanceAfter is int && data.balanceAfter >= 0 && data.balanceAfter <= 100000000 &&
+        data.itemRef is string && data.itemRef.size() <= 64 &&
+        data.createdAt is timestamp;
     }
 
     function hasValidLeaderboardKeys(data) {
@@ -401,6 +452,8 @@ service cloud.firestore {
         isValidUserProfile(incoming()) &&
         incoming().uid == userId &&
         incoming().updatedAt == request.time &&
+        preservesOwnedAssets() &&
+        preservesCareerProgress() &&
         (
           (
             'uid' in existing() &&
@@ -432,6 +485,25 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      // Subcollection: Immutable Append-Only User Transaction Ledger (/users/{userId}/transactions/{txId})
+      match /transactions/{txId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(txId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(txId) &&
+          isOwner(userId) &&
+          isValidTransaction(incoming()) &&
+          incoming().txId == txId &&
+          incoming().userId == userId &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if false;
+      }
     }
 
     // --- Collection 2: Public Global Leaderboard (/leaderboard/{userId}) ---

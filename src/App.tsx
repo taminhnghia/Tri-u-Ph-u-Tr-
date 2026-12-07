@@ -148,17 +148,20 @@ import {
   fetchClaimedRewardIds,
   fetchGhostRunFromCloud,
   fetchSharedDeckFromCloud,
+  fetchUserTransactions,
   joinClanInCloud,
   leaveClanInCloud,
   loadOrCreateUserProfile,
   logoutGoogle,
   publishSharedDeckInCloud,
   recordRewardClaimInCloud,
+  recordTransactionInCloud,
   signInWithGoogle,
   syncUserProfileToCloud,
 } from './lib/firebase.ts';
 import {
   addWeeklyGoalProgress,
+  appendTransactionRecord,
   claimWeeklyGoalTier,
   clearRunCheckpoint,
   getOfflineQuestionPool,
@@ -185,6 +188,7 @@ import {
   loadSrsMap,
   loadStreakFreezeCount,
   loadStudyHeatmap,
+  loadTransactionLedger,
   loadTrueFalseBestScore,
   loadVisualBlitzBestScore,
   loadWagerBestChips,
@@ -193,6 +197,7 @@ import {
   loadWorldTourStarsMap,
   loadWrongAnswers,
   markPendingCloudSync,
+  mergeTransactionLedger,
   recordCategoryOutcome,
   recordMatchHistory,
   recordRecentMode,
@@ -242,6 +247,8 @@ import type {
   SeasonPassTier,
   StudioThemeId,
   StudyHeatmapMap,
+  TransactionRecord,
+  TransactionType,
   UserProfileData,
   WeeklyGoalState,
   WrongAnswerRecord,
@@ -310,7 +317,13 @@ export default function App() {
   const [musicVolume, setMusicVolume] = useState<number>(initialSettings.musicVolume ?? 0.7);
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(initialSettings.hapticsEnabled);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(initialSettings.voiceEnabled);
-  const [voiceRate, setVoiceRate] = useState<number>(initialSettings.voiceRate ?? 1.05);
+  const [voiceRate, setVoiceRate] = useState<number>(initialSettings.voiceRate ?? 1.0);
+  const [voiceReadOptions, setVoiceReadOptions] = useState<boolean>(
+    initialSettings.voiceReadOptions ?? true
+  );
+  const [voiceReadExplanation, setVoiceReadExplanation] = useState<boolean>(
+    initialSettings.voiceReadExplanation ?? true
+  );
   const [mcPersona, setMcPersona] = useState<McPersona>(initialSettings.mcPersona ?? 'formal');
   const [liteMode, setLiteMode] = useState<boolean>(initialSettings.liteMode);
   const [largeText, setLargeText] = useState<boolean>(initialSettings.largeText ?? false);
@@ -362,6 +375,7 @@ export default function App() {
   );
   const [dailyQuests, setDailyQuests] = useState<DailyQuestState>(() => loadDailyQuestState());
   const [matchHistory, setMatchHistory] = useState<MatchHistoryRecord[]>(() => loadMatchHistory());
+  const [transactions, setTransactions] = useState<TransactionRecord[]>(() => loadTransactionLedger());
   const [worldTourStarsMap, setWorldTourStarsMap] = useState<Record<string, number>>(() =>
     loadWorldTourStarsMap()
   );
@@ -398,6 +412,8 @@ export default function App() {
     soundEngine.setHapticsEnabled(hapticsEnabled);
     voiceNarrator.setEnabled(voiceEnabled);
     voiceNarrator.setRate(voiceRate);
+    voiceNarrator.setReadOptions(voiceReadOptions);
+    voiceNarrator.setReadExplanation(voiceReadExplanation);
     voiceNarrator.setPersona(mcPersona);
     document.documentElement.classList.toggle('lite-mode', liteMode);
     document.documentElement.classList.toggle('large-text-mode', largeText);
@@ -410,6 +426,8 @@ export default function App() {
       hapticsEnabled,
       voiceEnabled,
       voiceRate,
+      voiceReadOptions,
+      voiceReadExplanation,
       mcPersona,
       liteMode,
       largeText,
@@ -424,6 +442,8 @@ export default function App() {
     hapticsEnabled,
     voiceEnabled,
     voiceRate,
+    voiceReadOptions,
+    voiceReadExplanation,
     mcPersona,
     liteMode,
     largeText,
@@ -444,13 +464,16 @@ export default function App() {
   }, []);
 
   const [cloudProfileReady, setCloudProfileReady] = useState(false);
+  const cloudProfileReadyRef = useRef(false);
 
   // Listen to Firebase Auth state & automatically restore/merge cloud backup
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
+      // Lock cloud writes until initial cloud hydration finishes so guest state never overwrites user data
+      cloudProfileReadyRef.current = false;
+      setCloudProfileReady(false);
       setFirebaseUser(user);
       if (!user) {
-        setCloudProfileReady(false);
         return;
       }
       if (navigator.onLine) {
@@ -458,7 +481,10 @@ export default function App() {
         try {
           const localCurrent = loadLocalProfile();
           const merged = await loadOrCreateUserProfile(user, localCurrent);
-          const claimedIds = await fetchClaimedRewardIds(user);
+          const [claimedIds, cloudTxs] = await Promise.all([
+            fetchClaimedRewardIds(user),
+            fetchUserTransactions(user),
+          ]);
           const withClaims: UserProfileData = {
             ...merged,
             unlockedRewards: Array.from(new Set([...merged.unlockedRewards, ...claimedIds])),
@@ -466,14 +492,20 @@ export default function App() {
           profileRef.current = withClaims;
           setProfile(withClaims);
           saveLocalProfile(withClaims);
+          if (cloudTxs.length > 0) {
+            setTransactions(mergeTransactionLedger(cloudTxs));
+          }
           markPendingCloudSync(false);
           setSyncStatus('synced');
+          cloudProfileReadyRef.current = true;
           setCloudProfileReady(true);
         } catch {
           setSyncStatus('idle');
+          cloudProfileReadyRef.current = true;
           setCloudProfileReady(true);
         }
       } else {
+        cloudProfileReadyRef.current = true;
         setCloudProfileReady(true);
       }
     });
@@ -603,7 +635,7 @@ export default function App() {
       setProfile(next);
       saveLocalProfile(next);
 
-      if (firebaseUser && navigator.onLine) {
+      if (firebaseUser && cloudProfileReadyRef.current && navigator.onLine) {
         setSyncStatus('syncing');
         syncUserProfileToCloud(firebaseUser, next)
           .then(() => {
@@ -616,6 +648,32 @@ export default function App() {
           });
       } else if (firebaseUser) {
         markPendingCloudSync(true);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const logTransaction = useCallback(
+    (entry: {
+      type: TransactionType;
+      label: string;
+      goldDelta: number;
+      balanceAfter: number;
+      itemRef?: string;
+    }) => {
+      const tx: TransactionRecord = {
+        txId: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        userId: firebaseUser?.uid || profileRef.current.uid,
+        type: entry.type,
+        label: entry.label.slice(0, 120),
+        goldDelta: Math.round(entry.goldDelta),
+        balanceAfter: Math.max(0, Math.round(entry.balanceAfter)),
+        itemRef: entry.itemRef?.slice(0, 64),
+        createdAt: new Date().toISOString(),
+      };
+      setTransactions(appendTransactionRecord(tx));
+      if (firebaseUser && cloudProfileReadyRef.current && navigator.onLine) {
+        void recordTransactionInCloud(firebaseUser, tx);
       }
     },
     [firebaseUser]
@@ -715,19 +773,38 @@ export default function App() {
 
   const handleBuyItem = useCallback(
     (item: ItemType, cost: number) => {
+      let balanceAfter: number | null = null;
       persistProfile((prev) => {
         if (prev.goldCoins < cost) return prev;
+        balanceAfter = prev.goldCoins - cost;
         return {
           ...prev,
-          goldCoins: prev.goldCoins - cost,
+          goldCoins: balanceAfter,
           itemTimeFreeze: item === 'timeFreeze' ? Math.min(99, prev.itemTimeFreeze + 1) : prev.itemTimeFreeze,
           itemSafetyShield: item === 'safetyShield' ? Math.min(99, prev.itemSafetyShield + 1) : prev.itemSafetyShield,
           itemDoublePrize: item === 'doublePrize' ? Math.min(99, prev.itemDoublePrize + 1) : prev.itemDoublePrize,
           itemExpertHint: item === 'expertHint' ? Math.min(99, prev.itemExpertHint + 1) : prev.itemExpertHint,
         };
       });
+      if (balanceAfter !== null) {
+        const itemLabel =
+          item === 'timeFreeze'
+            ? t.itemTimeFreeze
+            : item === 'safetyShield'
+              ? t.itemSafetyShield
+              : item === 'doublePrize'
+                ? t.itemDoublePrize
+                : t.itemExpertHint;
+        logTransaction({
+          type: 'shop_item',
+          label: `${t.buyItem}: ${itemLabel}`,
+          goldDelta: -cost,
+          balanceAfter,
+          itemRef: item,
+        });
+      }
     },
-    [persistProfile]
+    [persistProfile, logTransaction, t.buyItem, t.itemDoublePrize, t.itemExpertHint, t.itemSafetyShield, t.itemTimeFreeze]
   );
 
   const handleEquipFrame = useCallback(
@@ -739,9 +816,25 @@ export default function App() {
 
   const handleCycleVoiceRate = useCallback(() => {
     setVoiceRate((prev) => {
-      if (prev < 1.0) return 1.05;
-      if (prev < 1.15) return 1.2;
-      return 0.9;
+      if (prev < 1.08) return 1.15;
+      if (prev < 1.2) return 1.25;
+      return 1.0;
+    });
+  }, []);
+
+  const handleToggleVoiceReadOptions = useCallback(() => {
+    setVoiceReadOptions((prev) => {
+      const next = !prev;
+      voiceNarrator.setReadOptions(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleVoiceReadExplanation = useCallback(() => {
+    setVoiceReadExplanation((prev) => {
+      const next = !prev;
+      voiceNarrator.setReadExplanation(next);
+      return next;
     });
   }, []);
 
@@ -749,21 +842,32 @@ export default function App() {
     (themeId: StudioThemeId) => {
       const cfg = STUDIO_THEMES[themeId];
       if (!cfg) return;
+      let boughtBalance: number | null = null;
       persistProfile((prev) => {
         const owned = (prev.unlockedThemes ?? ['classic_gold']).includes(themeId);
         if (owned) {
           return { ...prev, equippedTheme: themeId };
         }
         if (prev.goldCoins < cfg.cost) return prev;
+        boughtBalance = prev.goldCoins - cfg.cost;
         return {
           ...prev,
-          goldCoins: prev.goldCoins - cfg.cost,
+          goldCoins: boughtBalance,
           unlockedThemes: Array.from(new Set([...(prev.unlockedThemes ?? ['classic_gold']), themeId])),
           equippedTheme: themeId,
         };
       });
+      if (boughtBalance !== null && cfg.cost > 0) {
+        logTransaction({
+          type: 'theme_unlock',
+          label: cfg.title[lang],
+          goldDelta: -cfg.cost,
+          balanceAfter: boughtBalance,
+          itemRef: themeId,
+        });
+      }
     },
-    [persistProfile]
+    [lang, logTransaction, persistProfile]
   );
 
   const handleEquipTitle = useCallback(
@@ -775,14 +879,16 @@ export default function App() {
 
   const handleClaimSeasonTier = useCallback(
     (tier: SeasonPassTier) => {
+      let balanceAfter: number | null = null;
       persistProfile((prev) => {
         const currentLv = computeSeasonLevel(prev.seasonXp ?? 0);
         if (currentLv < tier.level) return prev;
         if ((prev.claimedSeasonTiers ?? []).includes(tier.level)) return prev;
         const addCount = tier.bonusItemCount ?? 0;
+        balanceAfter = prev.goldCoins + tier.goldReward;
         return {
           ...prev,
-          goldCoins: prev.goldCoins + tier.goldReward,
+          goldCoins: balanceAfter,
           itemTimeFreeze:
             tier.bonusItem === 'timeFreeze' ? Math.min(99, prev.itemTimeFreeze + addCount) : prev.itemTimeFreeze,
           itemSafetyShield:
@@ -794,16 +900,27 @@ export default function App() {
           claimedSeasonTiers: Array.from(new Set([...(prev.claimedSeasonTiers ?? []), tier.level])),
         };
       });
-      showToast(`Season Pass Lv.${tier.level}: +${tier.goldReward} Gold`);
+      if (balanceAfter !== null) {
+        logTransaction({
+          type: 'season_tier',
+          label: `Season Pass Lv.${tier.level}`,
+          goldDelta: tier.goldReward,
+          balanceAfter,
+          itemRef: `season_lv_${tier.level}`,
+        });
+        showToast(`Season Pass Lv.${tier.level}: +${tier.goldReward} Gold`);
+      }
     },
-    [persistProfile, showToast]
+    [logTransaction, persistProfile, showToast]
   );
 
   const handleClaimDailyQuest = useCallback(
     (quest: DailyQuestDefinition) => {
+      let newlyClaimed = false;
       setDailyQuests((prev) => {
         if (prev.claimedIds.includes(quest.id)) return prev;
         if ((prev.progress[quest.id] ?? 0) < quest.target) return prev;
+        newlyClaimed = true;
         const next: DailyQuestState = {
           ...prev,
           claimedIds: [...prev.claimedIds, quest.id],
@@ -811,14 +928,26 @@ export default function App() {
         saveDailyQuestState(next);
         return next;
       });
-      persistProfile((prev) => ({
-        ...prev,
-        goldCoins: prev.goldCoins + quest.goldReward,
-        seasonXp: (prev.seasonXp ?? 0) + quest.xpReward,
-      }));
+      if (!newlyClaimed) return;
+      let balanceAfter = profileRef.current.goldCoins + quest.goldReward;
+      persistProfile((prev) => {
+        balanceAfter = prev.goldCoins + quest.goldReward;
+        return {
+          ...prev,
+          goldCoins: balanceAfter,
+          seasonXp: (prev.seasonXp ?? 0) + quest.xpReward,
+        };
+      });
+      logTransaction({
+        type: 'daily_quest',
+        label: quest.title[lang],
+        goldDelta: quest.goldReward,
+        balanceAfter,
+        itemRef: quest.id,
+      });
       showToast(`${quest.title[lang]} (+${quest.goldReward} Gold, +${quest.xpReward} XP)`);
     },
-    [lang, persistProfile, showToast]
+    [lang, logTransaction, persistProfile, showToast]
   );
 
   const handleFlashcardReviewed = useCallback(() => {
@@ -846,6 +975,9 @@ export default function App() {
       );
     }
 
+    let rewardedGold = 0;
+    let balanceAfter: number | null = null;
+    let streakDay = 1;
     persistProfile((prev) => {
       if (prev.lastCheckInDate === todayKey) return prev;
       const nextStreak =
@@ -854,9 +986,12 @@ export default function App() {
           : 1;
       const rewardIdx = (nextStreak - 1) % DAILY_CHECKIN_REWARDS.length;
       const reward = DAILY_CHECKIN_REWARDS[rewardIdx];
+      rewardedGold = reward.gold;
+      streakDay = nextStreak;
+      balanceAfter = prev.goldCoins + reward.gold;
       return {
         ...prev,
-        goldCoins: prev.goldCoins + reward.gold,
+        goldCoins: balanceAfter,
         loginStreak: nextStreak,
         lastCheckInDate: todayKey,
         itemTimeFreeze:
@@ -867,23 +1002,43 @@ export default function App() {
           reward.item === 'expertHint' ? Math.min(99, prev.itemExpertHint + 1) : prev.itemExpertHint,
       };
     });
-  }, [lang, persistProfile, showToast, streakFreezes]);
+    if (balanceAfter !== null && rewardedGold > 0) {
+      logTransaction({
+        type: 'daily_checkin',
+        label: lang === 'vi' ? `Điểm danh ngày #${streakDay}` : `Daily Check-in Day #${streakDay}`,
+        goldDelta: rewardedGold,
+        balanceAfter,
+        itemRef: todayKey,
+      });
+    }
+  }, [lang, logTransaction, persistProfile, showToast, streakFreezes]);
 
   const handleBuyStreakFreeze = useCallback(() => {
     if (streakFreezes >= 5 || profileRef.current.goldCoins < 200) return;
     soundEngine.playMilestone();
     const nextCount = saveStreakFreezeCount(streakFreezes + 1);
     setStreakFreezes(nextCount);
-    persistProfile((prev) => ({
-      ...prev,
-      goldCoins: Math.max(0, prev.goldCoins - 200),
-    }));
+    let balanceAfter = Math.max(0, profileRef.current.goldCoins - 200);
+    persistProfile((prev) => {
+      balanceAfter = Math.max(0, prev.goldCoins - 200);
+      return {
+        ...prev,
+        goldCoins: balanceAfter,
+      };
+    });
+    logTransaction({
+      type: 'streak_freeze',
+      label: lang === 'vi' ? 'Mua Khiên Bảo Vệ Chuỗi Ngày' : 'Purchase Streak Freeze Shield',
+      goldDelta: -200,
+      balanceAfter,
+      itemRef: 'streak_freeze',
+    });
     showToast(
       lang === 'vi'
         ? `Đã mua +1 Khiên Bảo Vệ Chuỗi Ngày (${nextCount}/5)!`
         : `Purchased +1 Streak Freeze Shield (${nextCount}/5)!`
     );
-  }, [lang, persistProfile, showToast, streakFreezes]);
+  }, [lang, logTransaction, persistProfile, showToast, streakFreezes]);
 
   const handleClaimWeeklyGoalTier = useCallback(
     (tierTarget: 30 | 60 | 100) => {
@@ -895,21 +1050,33 @@ export default function App() {
       const goldReward = tierTarget === 100 ? 800 : tierTarget === 60 ? 400 : 200;
       const xpReward = tierTarget === 100 ? 150 : tierTarget === 60 ? 75 : 40;
       soundEngine.playVictory();
-      persistProfile((prev) => ({
-        ...prev,
-        goldCoins: prev.goldCoins + goldReward,
-        seasonXp: (prev.seasonXp ?? 0) + xpReward,
-      }));
+      let balanceAfter = profileRef.current.goldCoins + goldReward;
+      persistProfile((prev) => {
+        balanceAfter = prev.goldCoins + goldReward;
+        return {
+          ...prev,
+          goldCoins: balanceAfter,
+          seasonXp: (prev.seasonXp ?? 0) + xpReward,
+        };
+      });
+      logTransaction({
+        type: 'weekly_goal',
+        label: lang === 'vi' ? `Mục tiêu tuần ${tierTarget} câu` : `Weekly Goal ${tierTarget}Q`,
+        goldDelta: goldReward,
+        balanceAfter,
+        itemRef: `weekly_${tierTarget}`,
+      });
       showToast(
         lang === 'vi'
           ? `Mục tiêu tuần ${tierTarget} câu: +${goldReward} Gold & +${xpReward} XP!`
           : `Weekly Goal ${tierTarget}Q: +${goldReward} Gold & +${xpReward} XP!`
       );
     },
-    [lang, persistProfile, showToast, weeklyGoal.answeredCount, weeklyGoal.claimedTiers]
+    [lang, logTransaction, persistProfile, showToast, weeklyGoal.answeredCount, weeklyGoal.claimedTiers]
   );
 
   const handleStartSoloRun = useCallback(async (packId: string | 'all' = 'all') => {
+    voiceNarrator.unlockSpeaker();
     soundEngine.playClick();
     if (getCachedAllQuestions().length === 0) {
       await loadQuestionBank();
@@ -925,6 +1092,7 @@ export default function App() {
   }, []);
 
   const handleStartDailyChallenge = useCallback(async () => {
+    voiceNarrator.unlockSpeaker();
     soundEngine.playClick();
     setActiveResumeCheckpoint(null);
     setActiveGhost(null);
@@ -955,6 +1123,7 @@ export default function App() {
 
   const handleStartPracticeMistakes = useCallback(() => {
     if (wrongAnswers.length === 0) return;
+    voiceNarrator.unlockSpeaker();
     soundEngine.playClick();
     setActiveResumeCheckpoint(null);
     setActiveGhost(null);
@@ -971,6 +1140,7 @@ export default function App() {
       setSavedCheckpoint(null);
       return;
     }
+    voiceNarrator.unlockSpeaker();
     soundEngine.playClick();
     if (getCachedAllQuestions().length === 0) {
       await loadQuestionBank();
@@ -1053,6 +1223,7 @@ export default function App() {
 
       const seasonXpEarned = Math.max(25, result.levelReached * 14 + (result.wonAll ? 120 : 0));
 
+      let balanceAfter = profileRef.current.goldCoins + result.goldEarned;
       persistProfile((prev) => {
         const updated: UserProfileData = {
           ...prev,
@@ -1069,8 +1240,19 @@ export default function App() {
           lastDailyDate:
             result.mode === 'daily' && result.levelReached >= 5 ? todayKey : prev.lastDailyDate,
         };
-        return awardAchievementsOnProfile(updated, candidates);
+        const finalProfile = awardAchievementsOnProfile(updated, candidates);
+        balanceAfter = finalProfile.goldCoins;
+        return finalProfile;
       });
+      if (result.goldEarned > 0) {
+        logTransaction({
+          type: 'match_reward',
+          label: `${result.mode === 'daily' ? 'Daily' : 'Solo'} Q${result.levelReached}/15`,
+          goldDelta: result.goldEarned,
+          balanceAfter,
+          itemRef: result.mode,
+        });
+      }
 
       setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
       if (result.mode !== 'practice') {
@@ -1091,7 +1273,7 @@ export default function App() {
         contributeClanPoints(clanPts);
       }
     },
-    [persistProfile, awardAchievementsOnProfile, contributeClanPoints]
+    [persistProfile, awardAchievementsOnProfile, contributeClanPoints, logTransaction]
   );
 
   const handleStartBlitz = useCallback(() => {
@@ -1107,6 +1289,7 @@ export default function App() {
       if (summary.maxStreak >= 10) candidates.push('streak_master');
       const xpEarned = Math.max(30, Math.round(summary.score / 25));
 
+      let balanceAfter = profileRef.current.goldCoins + summary.goldEarned;
       persistProfile((prev) => {
         const updated: UserProfileData = {
           ...prev,
@@ -1115,8 +1298,19 @@ export default function App() {
           blitzBestScore: Math.max(prev.blitzBestScore, summary.score),
           gamesPlayed: prev.gamesPlayed + 1,
         };
-        return awardAchievementsOnProfile(updated, candidates);
+        const finalProfile = awardAchievementsOnProfile(updated, candidates);
+        balanceAfter = finalProfile.goldCoins;
+        return finalProfile;
       });
+      if (summary.goldEarned > 0) {
+        logTransaction({
+          type: 'match_reward',
+          label: `Blitz 60s (${summary.score.toLocaleString()} pts)`,
+          goldDelta: summary.goldEarned,
+          balanceAfter,
+          itemRef: 'blitz',
+        });
+      }
 
       setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
       setDailyQuests(updateDailyQuestProgress('blitz_score', summary.score, 'max'));
@@ -1135,7 +1329,7 @@ export default function App() {
 
       contributeClanPoints(Math.max(40, Math.round(summary.score / 5)));
     },
-    [persistProfile, awardAchievementsOnProfile, contributeClanPoints]
+    [persistProfile, awardAchievementsOnProfile, contributeClanPoints, logTransaction]
   );
 
   const handleCompleteBossMatch = useCallback(
@@ -1302,9 +1496,8 @@ export default function App() {
   const handleToggleVoice = useCallback(() => {
     setVoiceEnabled((prev) => {
       const next = !prev;
-      if (next) {
-        voiceNarrator.unlockSpeaker();
-      }
+      // Sync enabled flag immediately inside the click gesture before child effects run
+      voiceNarrator.setEnabled(next);
       return next;
     });
   }, []);
@@ -1330,22 +1523,36 @@ export default function App() {
         setLastWheelSpinDate(todayKey);
       }
       const addCount = reward.itemCount ?? 0;
-      persistProfile((prev) => ({
-        ...prev,
-        goldCoins: Math.max(0, prev.goldCoins - paidCost) + reward.gold,
-        seasonXp: (prev.seasonXp ?? 0) + reward.xp,
-        itemTimeFreeze:
-          reward.item === 'timeFreeze' ? Math.min(99, prev.itemTimeFreeze + addCount) : prev.itemTimeFreeze,
-        itemSafetyShield:
-          reward.item === 'safetyShield' ? Math.min(99, prev.itemSafetyShield + addCount) : prev.itemSafetyShield,
-        itemDoublePrize:
-          reward.item === 'doublePrize' ? Math.min(99, prev.itemDoublePrize + addCount) : prev.itemDoublePrize,
-        itemExpertHint:
-          reward.item === 'expertHint' ? Math.min(99, prev.itemExpertHint + addCount) : prev.itemExpertHint,
-      }));
+      const netDelta = reward.gold - paidCost;
+      let balanceAfter = Math.max(0, profileRef.current.goldCoins - paidCost) + reward.gold;
+      persistProfile((prev) => {
+        balanceAfter = Math.max(0, prev.goldCoins - paidCost) + reward.gold;
+        return {
+          ...prev,
+          goldCoins: balanceAfter,
+          seasonXp: (prev.seasonXp ?? 0) + reward.xp,
+          itemTimeFreeze:
+            reward.item === 'timeFreeze' ? Math.min(99, prev.itemTimeFreeze + addCount) : prev.itemTimeFreeze,
+          itemSafetyShield:
+            reward.item === 'safetyShield' ? Math.min(99, prev.itemSafetyShield + addCount) : prev.itemSafetyShield,
+          itemDoublePrize:
+            reward.item === 'doublePrize' ? Math.min(99, prev.itemDoublePrize + addCount) : prev.itemDoublePrize,
+          itemExpertHint:
+            reward.item === 'expertHint' ? Math.min(99, prev.itemExpertHint + addCount) : prev.itemExpertHint,
+        };
+      });
+      if (netDelta !== 0 || paidCost > 0) {
+        logTransaction({
+          type: 'wheel_spin',
+          label: reward.label[lang],
+          goldDelta: netDelta,
+          balanceAfter,
+          itemRef: usedFreeSpin ? 'free_spin' : 'paid_spin',
+        });
+      }
       showToast(reward.label[lang]);
     },
-    [lang, persistProfile, showToast]
+    [lang, logTransaction, persistProfile, showToast]
   );
 
   const handleTrainWeakestCategory = useCallback(
@@ -1771,6 +1978,8 @@ export default function App() {
     setHapticsEnabled(nextSettings.hapticsEnabled);
     setVoiceEnabled(nextSettings.voiceEnabled);
     setVoiceRate(nextSettings.voiceRate);
+    setVoiceReadOptions(nextSettings.voiceReadOptions);
+    setVoiceReadExplanation(nextSettings.voiceReadExplanation);
     setMcPersona(nextSettings.mcPersona);
     setLiteMode(nextSettings.liteMode);
     setLargeText(nextSettings.largeText);
@@ -1779,6 +1988,7 @@ export default function App() {
     const restoredProfile = loadLocalProfile();
     profileRef.current = restoredProfile;
     setProfile(restoredProfile);
+    setTransactions(loadTransactionLedger());
     setOfflinePacks(loadOfflinePacksMap());
     setWrongAnswers(loadWrongAnswers());
     setCategoryStats(loadCategoryStats());
@@ -2084,6 +2294,7 @@ export default function App() {
       if (won && isRoyale) candidates.push('royale_survivor');
       const xpEarned = won ? (isRoyale ? 140 : isTeam ? 125 : 110) : 55;
 
+      let balanceAfter = profileRef.current.goldCoins + goldEarned;
       persistProfile((prev) => {
         const ratingDelta = isRanked ? (won ? 28 : -14) : won ? 10 : 0;
         const nextRating = Math.max(800, Math.min(9999, prev.pvpRating + ratingDelta));
@@ -2097,8 +2308,19 @@ export default function App() {
           royaleWins: won && isRoyale ? prev.royaleWins + 1 : prev.royaleWins,
           pvpRating: nextRating,
         };
-        return candidates.length > 0 ? awardAchievementsOnProfile(updated, candidates) : updated;
+        const finalProfile = candidates.length > 0 ? awardAchievementsOnProfile(updated, candidates) : updated;
+        balanceAfter = finalProfile.goldCoins;
+        return finalProfile;
       });
+      if (goldEarned > 0) {
+        logTransaction({
+          type: 'match_reward',
+          label: isRoyale ? 'Battle Royale' : isTeam ? '2v2 Team Arena' : isRanked ? 'Ranked 1v1' : 'Arena Match',
+          goldDelta: goldEarned,
+          balanceAfter,
+          itemRef: isRoyale ? 'royale' : isTeam ? 'team' : 'pvp',
+        });
+      }
 
       setDailyQuests(updateDailyQuestProgress('play_matches', 1, 'add'));
       setMatchHistory(
@@ -2118,7 +2340,7 @@ export default function App() {
 
       contributeClanPoints(won ? 350 : 120);
     },
-    [persistProfile, awardAchievementsOnProfile, contributeClanPoints]
+    [persistProfile, awardAchievementsOnProfile, contributeClanPoints, logTransaction]
   );
 
   const handleCreateClan = useCallback(
@@ -2163,18 +2385,29 @@ export default function App() {
 
   const handleClaimClanChest = useCallback(() => {
     const week = getCurrentWeekKey();
+    let balanceAfter: number | null = null;
     persistProfile((prev) => {
       if (prev.lastClanChestWeek === week || !prev.clanId) return prev;
+      balanceAfter = prev.goldCoins + 350;
       return {
         ...prev,
-        goldCoins: prev.goldCoins + 350,
+        goldCoins: balanceAfter,
         itemSafetyShield: Math.min(99, prev.itemSafetyShield + 1),
         lastClanChestWeek: week,
       };
     });
-    soundEngine.playVictory();
-    showToast(`${t.clanChestTitle}: +350 Gold & +1 ${t.itemSafetyShield}`);
-  }, [persistProfile, showToast, t.clanChestTitle, t.itemSafetyShield]);
+    if (balanceAfter !== null) {
+      logTransaction({
+        type: 'clan_chest',
+        label: t.clanChestTitle,
+        goldDelta: 350,
+        balanceAfter,
+        itemRef: week,
+      });
+      soundEngine.playVictory();
+      showToast(`${t.clanChestTitle}: +350 Gold & +1 ${t.itemSafetyShield}`);
+    }
+  }, [logTransaction, persistProfile, showToast, t.clanChestTitle, t.itemSafetyShield]);
 
   const handleClaimReward = useCallback(
     async (reward: RewardDefinition) => {
@@ -2182,12 +2415,14 @@ export default function App() {
       if (firebaseUser && navigator.onLine) {
         await recordRewardClaimInCloud(firebaseUser, reward, lang);
       }
+      let balanceAfter: number | null = null;
       persistProfile((prev) => {
         if (prev.unlockedRewards.includes(reward.id)) return prev;
         const addCount = reward.bonusItemCount ?? 0;
+        balanceAfter = prev.goldCoins + reward.goldBonus;
         return {
           ...prev,
-          goldCoins: prev.goldCoins + reward.goldBonus,
+          goldCoins: balanceAfter,
           itemTimeFreeze:
             reward.bonusItem === 'timeFreeze' ? Math.min(99, prev.itemTimeFreeze + addCount) : prev.itemTimeFreeze,
           itemSafetyShield:
@@ -2199,8 +2434,17 @@ export default function App() {
           unlockedRewards: [...prev.unlockedRewards, reward.id],
         };
       });
+      if (balanceAfter !== null) {
+        logTransaction({
+          type: 'reward_claim',
+          label: reward.title[lang],
+          goldDelta: reward.goldBonus,
+          balanceAfter,
+          itemRef: reward.id,
+        });
+      }
     },
-    [profile.unlockedRewards, firebaseUser, lang, persistProfile]
+    [profile.unlockedRewards, firebaseUser, lang, logTransaction, persistProfile]
   );
 
   const checkVaultAchievement = useCallback(
@@ -2509,24 +2753,26 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div
-        className="min-h-screen text-slate-100 flex flex-col pb-16 lg:pb-0 transition-colors duration-300"
+        className={`min-h-screen text-slate-100 flex flex-col transition-colors duration-300 ${
+          isArenaFullscreen ? 'pb-4 lg:pb-0' : 'pb-[62px] lg:pb-0'
+        }`}
         style={{ background: activeTheme.rootBackdropStyle }}
       >
         {/* Strict 3-Zone Top Bar Contract: [Brand Wordmark] — [5 Nav Links] — [1 Primary Action] */}
-        <header className="sticky top-0 z-30 h-14 sm:h-16 bg-[#060D1C]/92 backdrop-blur-md border-b border-white/10">
-          <div className="mx-auto max-w-6xl h-full px-4 flex items-center justify-between gap-8">
+        <header className="sticky top-0 z-30 h-12 sm:h-16 bg-[#060D1C]/92 backdrop-blur-md border-b border-white/10">
+          <div className="mx-auto max-w-6xl h-full px-3 sm:px-4 flex items-center justify-between gap-3 sm:gap-8">
             {/* Zone 1: Single-line Brand Logo & Wordmark */}
             <button
               onClick={() => handleNavSwitch('home')}
-              className="inline-flex items-center gap-2.5 font-display text-base sm:text-lg font-extrabold tracking-tight text-white hover:text-[#F2C964] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-sm sm:text-lg font-extrabold tracking-tight text-white hover:text-[#F2C964] transition-colors whitespace-nowrap shrink-0 min-w-0"
             >
               <img
                 src={ASSETS.brandLogo}
                 alt={t.brandName}
                 referrerPolicy="no-referrer"
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover ring-1 ring-[#E5B84B]/45 shadow-sm shrink-0"
+                className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg object-cover ring-1 ring-[#E5B84B]/45 shadow-sm shrink-0"
               />
-              <span>{t.brandName}</span>
+              <span className="truncate">{t.brandName}</span>
             </button>
 
             {/* Zone 2: 5 Clean Single-Line Nav Links (Desktop) */}
@@ -2557,7 +2803,7 @@ export default function App() {
                     handleStartSoloRun('all');
                   })
                 }
-                className="min-h-[40px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[34px] sm:min-h-[40px] px-3 sm:px-4 rounded-lg sm:rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] transition-colors whitespace-nowrap shrink-0"
               >
                 {t.playNow}
               </button>
@@ -2581,6 +2827,8 @@ export default function App() {
               hapticsEnabled={hapticsEnabled}
               voiceEnabled={voiceEnabled}
               voiceRate={voiceRate}
+              voiceReadOptions={voiceReadOptions}
+              voiceReadExplanation={voiceReadExplanation}
               mcPersona={mcPersona}
               liteMode={liteMode}
               largeText={largeText}
@@ -2741,6 +2989,8 @@ export default function App() {
               onToggleHaptics={() => setHapticsEnabled((prev) => !prev)}
               onToggleVoice={handleToggleVoice}
               onCycleVoiceRate={handleCycleVoiceRate}
+              onToggleVoiceReadOptions={handleToggleVoiceReadOptions}
+              onToggleVoiceReadExplanation={handleToggleVoiceReadExplanation}
               onSelectMcPersona={handleSelectMcPersona}
               onToggleLiteMode={() => setLiteMode((prev) => !prev)}
               onToggleLargeText={() => setLargeText((prev) => !prev)}
@@ -2774,7 +3024,7 @@ export default function App() {
               isOnline={isOnline}
               voiceEnabled={voiceEnabled}
               musicEnabled={musicEnabled}
-              onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onToggleVoice={handleToggleVoice}
               onToggleMusic={() => setMusicEnabled((prev) => !prev)}
               onConsumeItem={handleConsumeItem}
               onQuestionResult={handleQuestionResult}
@@ -2814,7 +3064,7 @@ export default function App() {
               profile={profile}
               isOnline={isOnline}
               voiceEnabled={voiceEnabled}
-              onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onToggleVoice={handleToggleVoice}
               onExit={() => {
                 voiceNarrator.stop();
                 soundEngine.stopTensionMusic();
@@ -2832,7 +3082,7 @@ export default function App() {
               profile={profile}
               isOnline={isOnline}
               voiceEnabled={voiceEnabled}
-              onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onToggleVoice={handleToggleVoice}
               onExit={() => {
                 voiceNarrator.stop();
                 soundEngine.stopTensionMusic();
@@ -2849,7 +3099,7 @@ export default function App() {
               lang={lang}
               profile={profile}
               voiceEnabled={voiceEnabled}
-              onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onToggleVoice={handleToggleVoice}
               onExit={() => {
                 voiceNarrator.stop();
                 soundEngine.stopTensionMusic();
@@ -3110,7 +3360,7 @@ export default function App() {
               autoStartRoyale={autoStartRoyale}
               offlinePacks={offlinePacks}
               onConsumedAutoRoyale={() => setAutoStartRoyale(false)}
-              onToggleVoice={() => setVoiceEnabled((prev) => !prev)}
+              onToggleVoice={handleToggleVoice}
               onConsumeItem={handleConsumeItem}
               onMatchReward={handleMultiplayerReward}
               onOpenVictoryCard={() => setShowVictoryCard(true)}
@@ -3171,6 +3421,7 @@ export default function App() {
             <RewardsShopView
               lang={lang}
               profile={profile}
+              transactions={transactions}
               onClaimReward={handleClaimReward}
               onBuyItem={handleBuyItem}
               onEquipFrame={handleEquipFrame}
@@ -3480,6 +3731,10 @@ export default function App() {
             sfxVolume={sfxVolume}
             musicVolume={musicVolume}
             hapticsEnabled={hapticsEnabled}
+            voiceEnabled={voiceEnabled}
+            voiceRate={voiceRate}
+            voiceReadOptions={voiceReadOptions}
+            voiceReadExplanation={voiceReadExplanation}
             liteMode={liteMode}
             largeText={largeText}
             colorblindMode={colorblindMode}
@@ -3488,6 +3743,10 @@ export default function App() {
             onChangeSfxVolume={setSfxVolume}
             onChangeMusicVolume={setMusicVolume}
             onToggleHaptics={() => setHapticsEnabled((prev) => !prev)}
+            onToggleVoice={handleToggleVoice}
+            onChangeVoiceRate={setVoiceRate}
+            onToggleVoiceReadOptions={handleToggleVoiceReadOptions}
+            onToggleVoiceReadExplanation={handleToggleVoiceReadExplanation}
             onToggleLiteMode={() => setLiteMode((prev) => !prev)}
             onToggleLargeText={() => setLargeText((prev) => !prev)}
             onToggleColorblindMode={() => setColorblindMode((prev) => !prev)}
@@ -3619,38 +3878,44 @@ export default function App() {
           }}
         />
 
-        {/* Mobile Fixed Bottom Navigation Bar (Ergonomic Thumb Zone) */}
-        <nav
-          aria-label="Mobile Navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#060D1C]/95 backdrop-blur-md border-t border-white/10 pb-safe"
-        >
-          <div className="grid grid-cols-5 items-center h-14">
-            {navItems.map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => handleNavSwitch(item.id)}
-                  className={`flex flex-col items-center justify-center min-h-[44px] gap-0.5 transition-colors ${
-                    isActive ? 'text-[#F2C964]' : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {item.icon}
-                  <span className="text-[10px] font-medium tracking-tight truncate max-w-[68px]">
-                    {item.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {/* Mobile Fixed Bottom Navigation Bar (hidden during fullscreen gameplay for max vertical arena space) */}
+        {!isArenaFullscreen && (
+          <nav
+            aria-label="Mobile Navigation"
+            className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#060D1C]/95 backdrop-blur-md border-t border-white/10 pb-safe"
+          >
+            <div className="grid grid-cols-5 items-center h-[52px]">
+              {navItems.map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => handleNavSwitch(item.id)}
+                    className={`flex flex-col items-center justify-center min-h-[44px] gap-0.5 transition-colors ${
+                      isActive ? 'text-[#F2C964]' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {item.icon}
+                    <span className="text-[10px] font-medium tracking-tight truncate max-w-[66px]">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
 
         {/* Non-Intrusive PWA Update Banner */}
         <PwaUpdateBanner lang={lang} />
 
         {/* Non-Intrusive Offline Connectivity Notice */}
         {!isOnline && (
-          <div className="fixed bottom-16 lg:bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl bg-amber-600/95 px-3.5 py-2 text-xs font-semibold text-white shadow-lg">
+          <div
+            className={`fixed left-3 sm:left-4 z-50 flex items-center gap-2 rounded-xl bg-amber-600/95 px-3 py-1.5 text-xs font-semibold text-white shadow-lg ${
+              isArenaFullscreen ? 'bottom-3' : 'bottom-16 lg:bottom-4'
+            }`}
+          >
             <WifiOff className="w-3.5 h-3.5 shrink-0" />
             <span>{t.offlineMode}</span>
           </div>

@@ -24,6 +24,7 @@ import {
   Sparkles,
   Swords,
   Users,
+  Volume2,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -483,17 +484,53 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
     onMatchReward,
   ]);
 
-  // Speak multiplayer question when voiceEnabled is active
+  const lastSpokenMpKeyRef = useRef<string>('');
+  const lastSpokenMpRevealRef = useRef<string>('');
+
+  // Speak multiplayer question once per round (never restarts on WebSocket player/emote updates)
+  const mpQuestionId = room?.currentQuestion?.id ?? '';
   useEffect(() => {
-    if (voiceEnabled && room?.status === 'question' && room.currentQuestion) {
+    if (!voiceEnabled) {
+      lastSpokenMpKeyRef.current = '';
+      lastSpokenMpRevealRef.current = '';
+      return;
+    }
+    if (room?.status === 'question' && room.currentQuestion && mpQuestionId) {
+      const key = `${room.code}:${room.currentRound}:${mpQuestionId}:${lang}`;
+      if (lastSpokenMpKeyRef.current === key) return;
+      lastSpokenMpKeyRef.current = key;
       voiceNarrator.speakQuestion(
         room.currentQuestion.text[lang],
         room.currentQuestion.options[lang],
         lang,
         room.currentRound
       );
+      return;
     }
-  }, [voiceEnabled, room?.status, room?.currentRound, room?.currentQuestion, lang]);
+    if (
+      room?.status === 'reveal' &&
+      room.hostControlled &&
+      room.revealData?.explanation &&
+      voiceNarrator.getReadExplanation()
+    ) {
+      const revealKey = `${room.code}:${room.currentRound}:reveal:${lang}`;
+      if (lastSpokenMpRevealRef.current === revealKey) return;
+      lastSpokenMpRevealRef.current = revealKey;
+      const expText = room.revealData.explanation[lang] || room.revealData.explanation.vi || '';
+      if (expText) {
+        voiceNarrator.speakExplanation(expText, lang, false);
+      }
+    }
+  }, [
+    voiceEnabled,
+    room?.code,
+    room?.status,
+    room?.currentRound,
+    room?.hostControlled,
+    room?.revealData,
+    mpQuestionId,
+    lang,
+  ]);
 
   // Countdown tick based on server roundEndsAt
   useEffect(() => {
@@ -1169,9 +1206,32 @@ export const MultiplayerLobby: React.FC<MultiplayerLobbyProps> = ({
               )}
 
               <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-6 space-y-4">
-                <h2 className="question-text-lg text-lg sm:text-2xl font-display font-bold text-white leading-snug">
-                  {room.currentQuestion.text[lang]}
-                </h2>
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="question-text-lg text-lg sm:text-2xl font-display font-bold text-white leading-snug">
+                    {room.currentQuestion.text[lang]}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      voiceNarrator.unlockSpeaker();
+                      voiceNarrator.speakQuestion(
+                        room.currentQuestion!.text[lang],
+                        room.currentQuestion!.options[lang],
+                        lang,
+                        room.currentRound,
+                        [],
+                        true
+                      );
+                    }}
+                    className="min-h-[40px] px-3 rounded-xl border border-white/15 bg-[#060D1C] text-xs font-semibold text-slate-200 hover:border-[#E5B84B]/50 hover:text-[#F2C964] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    title={lang === 'vi' ? 'Đọc lại câu hỏi' : 'Read question aloud'}
+                  >
+                    <Volume2 className="w-4 h-4" />
+                    <span className="hidden sm:inline">
+                      {lang === 'vi' ? 'Đọc lại' : lang === 'ja' ? '読み上げ' : lang === 'es' ? 'Leer' : 'Read'}
+                    </span>
+                  </button>
+                </div>
                 {room.currentQuestion.visual && (
                   <QuestionVisual visual={room.currentQuestion.visual} lang={lang} compact />
                 )}

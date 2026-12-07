@@ -13,6 +13,17 @@
     background-color: #060D1C;
     color: #F1F5F9;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  button,
+  a,
+  [role='button'] {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, .font-display {
@@ -24,6 +35,16 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Clean horizontal scrollers for mobile chip strips and segmented tabs */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Lightweight compositor-only animations for 60fps on older mobile hardware */
@@ -61,7 +82,7 @@
 }
 
 .pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
 }
 
 /* Large-Text Presentation Mode for classrooms, projectors & big screens */

@@ -157,8 +157,8 @@ export const StudyHeatmapCard: React.FC<StudyHeatmapCardProps> = ({
   }, [heatmap]);
 
   return (
-    <section className="rounded-2xl border border-slate-800/90 bg-[#0C1832]/85 p-4 shadow-lg sm:p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <section className="rounded-2xl border border-slate-800/90 bg-[#0C1832]/85 p-3.5 shadow-lg sm:p-5">
+      <div className="mb-3 sm:mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <div>
           <div className="flex items-center gap-2 text-sm font-extrabold text-white sm:text-base">
             <CalendarDays className="h-4 w-4 text-emerald-400" />
@@ -170,7 +170,7 @@ export const StudyHeatmapCard: React.FC<StudyHeatmapCardProps> = ({
         <button
           type="button"
           onClick={onOpenFlashcards}
-          className={`inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+          className={`inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1.5 sm:gap-2 whitespace-nowrap rounded-xl border px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-extrabold transition ${
             dueSrsCount > 0
               ? 'border-amber-400/60 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
               : 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-emerald-400/50 hover:text-white'
@@ -184,12 +184,12 @@ export const StudyHeatmapCard: React.FC<StudyHeatmapCardProps> = ({
       </div>
 
       {/* Metrics Strip */}
-      <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div className="mb-3 sm:mb-4 grid grid-cols-2 gap-2 sm:gap-2.5 sm:grid-cols-4">
         <div className="rounded-xl border border-slate-800/80 bg-[#081126] px-3 py-2">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             {t.totalLabel}
           </div>
-          <div className="mt-0.5 font-mono text-base font-extrabold text-white tabular-nums">
+          <div className="mt-0.5 font-mono text-sm sm:text-base font-extrabold text-white tabular-nums">
             {total84} <span className="text-[11px] font-normal text-slate-400">{t.itemsUnit}</span>
           </div>
         </div>
@@ -197,7 +197,7 @@ export const StudyHeatmapCard: React.FC<StudyHeatmapCardProps> = ({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             {t.streakLabel}
           </div>
-          <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-base font-extrabold text-amber-300 tabular-nums">
+          <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-sm sm:text-base font-extrabold text-amber-300 tabular-nums">
             <Flame className="h-3.5 w-3.5" />
             <span>
               {activeStreak} {t.daysUnit}
@@ -208,7 +208,7 @@ export const StudyHeatmapCard: React.FC<StudyHeatmapCardProps> = ({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             {t.todayLabel}
           </div>
-          <div className="mt-0.5 font-mono text-base font-extrabold text-emerald-300 tabular-nums">
+          <div className="mt-0.5 font-mono text-sm sm:text-base font-extrabold text-emerald-300 tabular-nums">
             +{todayCount}
           </div>
         </div>
@@ -216,7 +216,7 @@ export const StudyHeatmapCard: React.FC<StudyHeatmapCardProps> = ({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             {t.pomoLabel}
           </div>
-          <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-base font-extrabold text-cyan-300 tabular-nums">
+          <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-sm sm:text-base font-extrabold text-cyan-300 tabular-nums">
             <Sparkles className="h-3.5 w-3.5" />
             <span>{pomodoroSessions}</span>
           </div>
@@ -224,7 +224,7 @@ export const StudyHeatmapCard: React.FC<StudyHeatmapCardProps> = ({
       </div>
 
       {/* 12-Week × 7-Day Grid */}
-      <div className="overflow-x-auto pb-1">
+      <div className="overflow-x-auto no-scrollbar pb-1">
         <div className="inline-flex min-w-full items-center justify-between gap-1.5">
           <div className="flex gap-1.5">
             {weeks.map((week, wIdx) => (

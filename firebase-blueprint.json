@@ -557,6 +557,68 @@
         "levelReached",
         "createdAt"
       ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable append-only Gold/Shop/Reward transaction audit record under /users/{userId}/transactions/{txId}.",
+      "type": "object",
+      "properties": {
+        "txId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "shop_item",
+            "theme_unlock",
+            "streak_freeze",
+            "reward_claim",
+            "season_tier",
+            "daily_checkin",
+            "daily_quest",
+            "weekly_goal",
+            "clan_chest",
+            "wheel_spin",
+            "match_reward"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "goldDelta": {
+          "type": "integer"
+        },
+        "balanceAfter": {
+          "type": "integer"
+        },
+        "itemRef": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "txId",
+        "userId",
+        "type",
+        "label",
+        "goldDelta",
+        "balanceAfter",
+        "itemRef",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -564,7 +626,13 @@
       "schema": {
         "$ref": "#/entities/UserProfile"
       },
-      "description": "Private owner-only user profile and cloud backup save state (contains email PII)."
+      "description": "Private owner-only user profile and cloud backup save state (contains email PII). Monotonically locked against asset/progress wipe and profile deletion."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": {
+        "$ref": "#/entities/Transaction"
+      },
+      "description": "Immutable append-only transaction audit ledger for Gold earnings, shop purchases, theme unlocks, and reward claims."
     },
     "/leaderboard/{userId}": {
       "schema": {

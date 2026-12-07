@@ -263,6 +263,30 @@ export interface RewardDefinition {
   tierLabel: Record<Language, string>;
 }
 
+export type TransactionType =
+  | 'shop_item'
+  | 'theme_unlock'
+  | 'streak_freeze'
+  | 'reward_claim'
+  | 'season_tier'
+  | 'daily_checkin'
+  | 'daily_quest'
+  | 'weekly_goal'
+  | 'wheel_spin'
+  | 'clan_chest'
+  | 'match_reward';
+
+export interface TransactionRecord {
+  txId: string;
+  userId?: string;
+  type: TransactionType;
+  label: string;
+  goldDelta: number;
+  balanceAfter: number;
+  itemRef?: string;
+  createdAt: string;
+}
+
 export interface RewardClaimData {
   claimId: string;
   userId: string;

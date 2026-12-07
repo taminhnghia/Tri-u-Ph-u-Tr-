@@ -378,12 +378,12 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-white/10">
-        <div className="space-y-2">
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-white">{t.packsTitle}</h1>
-          <p className="text-sm text-slate-400 max-w-2xl">{t.packsSubtitle}</p>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 pt-1">
+    <div className="mx-auto max-w-6xl px-3 sm:px-4 py-4 sm:py-8 space-y-5 sm:space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 pb-4 sm:pb-6 border-b border-white/10">
+        <div className="space-y-1.5 sm:space-y-2">
+          <h1 className="text-xl sm:text-3xl font-display font-bold text-white">{t.packsTitle}</h1>
+          <p className="text-xs sm:text-sm text-slate-400 max-w-2xl line-clamp-2 sm:line-clamp-none">{t.packsSubtitle}</p>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 pt-0.5">
             <span className="font-mono-num text-[#F2C964] font-semibold">
               {totalOfflineQuestions}/{totalAvailableQuestions} {t.questionsReady}
             </span>
@@ -399,31 +399,31 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto shrink-0">
           <button
             onClick={() => onOpenStudio(null)}
-            className="min-h-[48px] px-4 rounded-xl border border-[#E5B84B]/50 bg-[#E5B84B]/10 text-[#F2C964] font-semibold text-sm hover:bg-[#E5B84B] hover:text-[#060D1C] transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+            className="min-h-[42px] sm:min-h-[48px] px-3 sm:px-4 rounded-xl border border-[#E5B84B]/50 bg-[#E5B84B]/10 text-[#F2C964] font-semibold text-xs sm:text-sm hover:bg-[#E5B84B] hover:text-[#060D1C] transition-colors inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap"
           >
-            <PenTool className="w-4 h-4" />
-            {t.studioCreateBtn}
+            <PenTool className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t.studioCreateBtn}</span>
           </button>
 
           <button
             onClick={onOpenStudyNotebook}
-            className="min-h-[48px] px-4 rounded-xl border border-white/15 bg-[#0E1A30] text-slate-200 font-semibold text-sm hover:border-[#E5B84B]/50 hover:text-white transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+            className="min-h-[42px] sm:min-h-[48px] px-3 sm:px-4 rounded-xl border border-white/15 bg-[#0E1A30] text-slate-200 font-semibold text-xs sm:text-sm hover:border-[#E5B84B]/50 hover:text-white transition-colors inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap"
           >
-            <BookOpenCheck className="w-4 h-4 text-[#E5B84B]" />
-            {t.mistakesTitle} ({wrongAnswersCount})
+            <BookOpenCheck className="w-4 h-4 text-[#E5B84B] shrink-0" />
+            <span className="truncate">{t.mistakesTitle} ({wrongAnswersCount})</span>
           </button>
 
           {!allDownloaded && (
             <button
               disabled={!isOnline || downloadingAll}
               onClick={() => void handleDownloadAll()}
-              className="min-h-[48px] px-4 rounded-xl border border-[#E5B84B]/50 bg-[#0E1A30] text-[#F2C964] font-semibold text-sm hover:bg-[#E5B84B] hover:text-[#060D1C] disabled:opacity-40 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              className="min-h-[42px] sm:min-h-[48px] px-3 sm:px-4 rounded-xl border border-[#E5B84B]/50 bg-[#0E1A30] text-[#F2C964] font-semibold text-xs sm:text-sm hover:bg-[#E5B84B] hover:text-[#060D1C] disabled:opacity-40 transition-colors inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap"
             >
-              <Download className="w-4 h-4" />
-              {downloadingAll ? '...' : t.downloadAllOffline}
+              <Download className="w-4 h-4 shrink-0" />
+              <span className="truncate">{downloadingAll ? '...' : t.downloadAllOffline}</span>
             </button>
           )}
           <button
@@ -431,16 +431,16 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
               soundEngine.playClick();
               onPlayPack('all');
             }}
-            className="min-h-[48px] px-5 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm hover:bg-[#F2C964] inline-flex items-center justify-center gap-2 whitespace-nowrap"
+            className="min-h-[42px] sm:min-h-[48px] px-3 sm:px-5 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap"
           >
-            <Play className="w-4 h-4" />
-            {t.allDownloadedPacks}
+            <Play className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t.allDownloadedPacks}</span>
           </button>
         </div>
       </div>
 
       {/* AI Custom Topic & Notes-to-Quiz Generator */}
-      <section className="rounded-2xl bg-[#11203B] border border-cyan-400/30 p-5 sm:p-6 space-y-4">
+      <section className="rounded-2xl bg-[#11203B] border border-cyan-400/30 p-4 sm:p-6 space-y-3.5 sm:space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="text-xs font-semibold text-cyan-300 inline-flex items-center gap-1.5">
@@ -513,15 +513,15 @@ export const PacksOfflineView: React.FC<PacksOfflineViewProps> = ({
               </button>
             </form>
 
-            {/* Quick Topic Starters */}
-            <div className="flex flex-wrap gap-1.5">
+            {/* Quick Topic Starters — Single horizontal row on mobile */}
+            <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 -mx-1 px-1 pb-0.5">
               {TOPIC_SUGGESTIONS[lang].map((suggestion) => (
                 <button
                   key={suggestion}
                   type="button"
                   disabled={!isOnline || aiGenerating}
                   onClick={() => setAiTopic(suggestion)}
-                  className="min-h-[34px] px-3 rounded-lg bg-[#060D1C] border border-white/10 text-xs text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200 disabled:opacity-40 transition-colors"
+                  className="min-h-[34px] px-3 rounded-lg bg-[#060D1C] border border-white/10 text-xs text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
                 >
                   {suggestion}
                 </button>

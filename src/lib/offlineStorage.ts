@@ -20,6 +20,7 @@ import type {
   SrsCardState,
   StudyHeatmapMap,
   StudioThemeId,
+  TransactionRecord,
   UserProfileData,
   WeeklyGoalState,
   WrongAnswerRecord,
@@ -53,6 +54,7 @@ const STUDY_HEATMAP_KEY = 'tpdt_study_heatmap_v1';
 const POMODORO_SESSIONS_KEY = 'tpdt_pomodoro_sessions_v1';
 const RECENT_MODES_KEY = 'tpdt_recent_modes_v1';
 const RUN_CHECKPOINT_KEY = 'tpdt_run_checkpoint_v1';
+const TX_LEDGER_KEY = 'tpdt_tx_ledger_v1';
 
 export interface AppSettings {
   soundEnabled: boolean;
@@ -62,6 +64,8 @@ export interface AppSettings {
   hapticsEnabled: boolean;
   voiceEnabled: boolean;
   voiceRate: number;
+  voiceReadOptions: boolean;
+  voiceReadExplanation: boolean;
   mcPersona: McPersona;
   liteMode: boolean;
   largeText: boolean;
@@ -176,7 +180,9 @@ export function loadAppSettings(): AppSettings {
     musicVolume: 0.7,
     hapticsEnabled: true,
     voiceEnabled: false,
-    voiceRate: 1.05,
+    voiceRate: 1.0,
+    voiceReadOptions: true,
+    voiceReadExplanation: true,
     mcPersona: 'formal',
     liteMode: false,
     largeText: false,
@@ -207,6 +213,8 @@ export function loadAppSettings(): AppSettings {
       hapticsEnabled: parsed.hapticsEnabled ?? defaults.hapticsEnabled,
       voiceEnabled: parsed.voiceEnabled ?? defaults.voiceEnabled,
       voiceRate: typeof parsed.voiceRate === 'number' ? parsed.voiceRate : defaults.voiceRate,
+      voiceReadOptions: parsed.voiceReadOptions ?? defaults.voiceReadOptions,
+      voiceReadExplanation: parsed.voiceReadExplanation ?? defaults.voiceReadExplanation,
       mcPersona,
       liteMode: parsed.liteMode ?? defaults.liteMode,
       largeText: parsed.largeText ?? defaults.largeText,
@@ -864,7 +872,74 @@ const BACKUP_ALLOWED_KEYS = [
   WORDLE_WINS_KEY,
   STUDY_HEATMAP_KEY,
   POMODORO_SESSIONS_KEY,
+  TX_LEDGER_KEY,
 ] as const;
+
+// --- Append-Only Immutable Transaction Ledger ---
+
+function isValidTxRecord(raw: unknown): raw is TransactionRecord {
+  if (!raw || typeof raw !== 'object') return false;
+  const r = raw as Partial<TransactionRecord>;
+  return (
+    typeof r.txId === 'string' &&
+    r.txId.length >= 4 &&
+    typeof r.type === 'string' &&
+    typeof r.label === 'string' &&
+    typeof r.goldDelta === 'number' &&
+    Number.isFinite(r.goldDelta) &&
+    typeof r.balanceAfter === 'number' &&
+    Number.isFinite(r.balanceAfter) &&
+    typeof r.createdAt === 'string'
+  );
+}
+
+export function loadTransactionLedger(): TransactionRecord[] {
+  try {
+    const raw = localStorage.getItem(TX_LEDGER_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isValidTxRecord).slice(0, 200);
+  } catch {
+    return [];
+  }
+}
+
+export function appendTransactionRecord(tx: TransactionRecord): TransactionRecord[] {
+  const prev = loadTransactionLedger();
+  if (prev.some((item) => item.txId === tx.txId)) {
+    return prev;
+  }
+  const next = [tx, ...prev].slice(0, 200);
+  try {
+    localStorage.setItem(TX_LEDGER_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota
+  }
+  return next;
+}
+
+export function mergeTransactionLedger(incoming: TransactionRecord[]): TransactionRecord[] {
+  const prev = loadTransactionLedger();
+  const byId = new Map<string, TransactionRecord>();
+  for (const item of prev) {
+    byId.set(item.txId, item);
+  }
+  for (const item of incoming) {
+    if (isValidTxRecord(item) && !byId.has(item.txId)) {
+      byId.set(item.txId, item);
+    }
+  }
+  const merged = Array.from(byId.values())
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 200);
+  try {
+    localStorage.setItem(TX_LEDGER_KEY, JSON.stringify(merged));
+  } catch {
+    // Ignore storage quota
+  }
+  return merged;
+}
 
 // --- Wave 11: Spire, True/False, Wordle, 84-Day Study Heatmap & Pomodoro ---
 
@@ -1033,6 +1108,69 @@ export function importFullBackupJson(rawJson: string): BackupImportResult {
     let restoredKeys = 0;
     for (const [key, value] of Object.entries(parsed.data)) {
       if (!allowedSet.has(key) || value === undefined || value === null) continue;
+      if (key === PROFILE_KEY && typeof value === 'object') {
+        // Non-destructive monotonic profile merge: never lose permanent unlocks or career highs
+        const existing = loadLocalProfile();
+        const incoming = value as Partial<UserProfileData>;
+        const mergedProfile: UserProfileData = {
+          ...existing,
+          ...incoming,
+          uid: existing.uid,
+          goldCoins: Math.max(existing.goldCoins, Number(incoming.goldCoins ?? 0) || 0),
+          bestScore: Math.max(existing.bestScore, Number(incoming.bestScore ?? 0) || 0),
+          totalWins: Math.max(existing.totalWins, Number(incoming.totalWins ?? 0) || 0),
+          gamesPlayed: Math.max(existing.gamesPlayed, Number(incoming.gamesPlayed ?? 0) || 0),
+          highestLevel: Math.max(existing.highestLevel, Number(incoming.highestLevel ?? 0) || 0),
+          seasonXp: Math.max(existing.seasonXp ?? 0, Number(incoming.seasonXp ?? 0) || 0),
+          blitzBestScore: Math.max(existing.blitzBestScore, Number(incoming.blitzBestScore ?? 0) || 0),
+          royaleWins: Math.max(existing.royaleWins, Number(incoming.royaleWins ?? 0) || 0),
+          tournamentCups: Math.max(existing.tournamentCups ?? 0, Number(incoming.tournamentCups ?? 0) || 0),
+          endlessBestStreak: Math.max(existing.endlessBestStreak ?? 0, Number(incoming.endlessBestStreak ?? 0) || 0),
+          summitBestScore: Math.max(existing.summitBestScore ?? 0, Number(incoming.summitBestScore ?? 0) || 0),
+          jeopardyBestScore: Math.max(existing.jeopardyBestScore ?? 0, Number(incoming.jeopardyBestScore ?? 0) || 0),
+          worldTourStars: Math.max(existing.worldTourStars ?? 0, Number(incoming.worldTourStars ?? 0) || 0),
+          unlockedRewards: Array.from(
+            new Set([...existing.unlockedRewards, ...(Array.isArray(incoming.unlockedRewards) ? incoming.unlockedRewards : [])])
+          ),
+          unlockedThemes: Array.from(
+            new Set<StudioThemeId>([
+              'classic_gold',
+              ...(existing.unlockedThemes ?? ['classic_gold']),
+              ...(Array.isArray(incoming.unlockedThemes) ? incoming.unlockedThemes : []),
+            ])
+          ),
+          achievements: Array.from(
+            new Set([...existing.achievements, ...(Array.isArray(incoming.achievements) ? incoming.achievements : [])])
+          ),
+          claimedSeasonTiers: Array.from(
+            new Set([
+              ...(existing.claimedSeasonTiers ?? []),
+              ...(Array.isArray(incoming.claimedSeasonTiers) ? incoming.claimedSeasonTiers : []),
+            ])
+          ),
+          defeatedBosses: Array.from(
+            new Set([
+              ...(existing.defeatedBosses ?? []),
+              ...(Array.isArray(incoming.defeatedBosses) ? incoming.defeatedBosses : []),
+            ])
+          ),
+          downloadedPackIds: Array.from(
+            new Set([
+              'core-classic',
+              ...existing.downloadedPackIds,
+              ...(Array.isArray(incoming.downloadedPackIds) ? incoming.downloadedPackIds : []),
+            ])
+          ),
+        };
+        saveLocalProfile(mergedProfile);
+        restoredKeys += 1;
+        continue;
+      }
+      if (key === TX_LEDGER_KEY && Array.isArray(value)) {
+        mergeTransactionLedger(value as TransactionRecord[]);
+        restoredKeys += 1;
+        continue;
+      }
       const serialized = typeof value === 'string' ? value : JSON.stringify(value);
       localStorage.setItem(key, serialized);
       restoredKeys += 1;

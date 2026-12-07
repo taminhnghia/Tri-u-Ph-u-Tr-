@@ -105,6 +105,8 @@ interface HomeDashboardProps {
   hapticsEnabled: boolean;
   voiceEnabled: boolean;
   voiceRate: number;
+  voiceReadOptions: boolean;
+  voiceReadExplanation: boolean;
   mcPersona: McPersona;
   liteMode: boolean;
   largeText: boolean;
@@ -180,6 +182,8 @@ interface HomeDashboardProps {
   onToggleHaptics: () => void;
   onToggleVoice: () => void;
   onCycleVoiceRate: () => void;
+  onToggleVoiceReadOptions: () => void;
+  onToggleVoiceReadExplanation: () => void;
   onSelectMcPersona: (persona: McPersona) => void;
   onToggleLiteMode: () => void;
   onToggleLargeText: () => void;
@@ -206,6 +210,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   hapticsEnabled,
   voiceEnabled,
   voiceRate,
+  voiceReadOptions,
+  voiceReadExplanation,
   mcPersona,
   liteMode,
   largeText,
@@ -281,6 +287,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onToggleHaptics,
   onToggleVoice,
   onCycleVoiceRate,
+  onToggleVoiceReadOptions,
+  onToggleVoiceReadExplanation,
   onSelectMcPersona,
   onToggleLiteMode,
   onToggleLargeText,
@@ -291,6 +299,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const t = TRANSLATIONS[lang];
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [showMobileControls, setShowMobileControls] = useState(false);
   const [hubTab, setHubTab] = useState<'solo' | 'party' | 'campaign' | 'study'>('solo');
   const [goalFilter, setGoalFilter] = useState<'all' | 'quick' | 'deep' | 'study' | 'party'>('all');
   const [modeQuery, setModeQuery] = useState('');
@@ -492,9 +501,304 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     : (profile.loginStreak % 7) + 1;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:py-10 space-y-8">
-      {/* Studio Utility Strip (Language, Sound, Voice MC, Lite Mode, Cloud Sync, PWA Install) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+    <div className="mx-auto max-w-6xl px-3 sm:px-4 py-3.5 sm:py-10 space-y-4 sm:space-y-8">
+      {/* Mobile Compact 1-Row Quick Utility Bar + Expandable Studio Drawer (< md) */}
+      <div className="md:hidden space-y-2.5 pb-3 border-b border-white/10">
+        <div className="flex items-center justify-between gap-2">
+          {/* Account / Sign-in Compact Trigger */}
+          {isAuthenticated ? (
+            <button
+              onClick={onManualSync}
+              disabled={!isOnline || syncStatus === 'syncing'}
+              className="min-h-[40px] min-w-0 flex-1 pl-1.5 pr-2.5 rounded-xl bg-[#0E1A30] border border-white/10 text-xs font-medium text-emerald-300 inline-flex items-center gap-2"
+            >
+              <img
+                src={profile.photoUrl || ASSETS.defaultAvatar}
+                alt={profile.displayName}
+                referrerPolicy="no-referrer"
+                className={`w-6 h-6 rounded-full object-cover shrink-0 ${frameStyle.ringClass}`}
+              />
+              <span className={`truncate ${frameStyle.nameColorClass}`}>
+                {profile.clanTag ? `[${profile.clanTag}] ` : ''}
+                {profile.displayName}
+              </span>
+              {syncStatus === 'syncing' ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0 ml-auto" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5 shrink-0 ml-auto opacity-80" />
+              )}
+            </button>
+          ) : (
+            <button
+              onClick={onSignIn}
+              disabled={!isOnline || isSigningIn}
+              className="min-h-[40px] min-w-0 flex-1 pl-1.5 pr-3 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/40 text-xs font-semibold text-[#F2C964] disabled:opacity-40 inline-flex items-center gap-2"
+            >
+              <img
+                src={ASSETS.defaultAvatar}
+                alt={profile.displayName}
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-full object-cover ring-1 ring-[#E5B84B]/50 shrink-0"
+              />
+              {isSigningIn ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="truncate">{t.signIn}</span>
+            </button>
+          )}
+
+          {/* Compact Essential Controls: Sound, Voice MC, Lang, More Drawer */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleSound}
+              aria-label={soundEnabled ? t.soundOn : t.soundOff}
+              className={`min-h-[40px] min-w-[40px] rounded-xl border flex items-center justify-center ${
+                soundEnabled
+                  ? 'bg-[#0E1A30] border-white/12 text-[#E5B84B]'
+                  : 'bg-[#0E1A30] border-white/10 text-slate-500'
+              }`}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleVoice}
+              aria-label={voiceEnabled ? t.voiceOn : t.voiceOff}
+              className={`min-h-[40px] min-w-[40px] rounded-xl border flex items-center justify-center ${
+                voiceEnabled
+                  ? 'bg-[#E5B84B]/15 border-[#E5B84B]/50 text-[#F2C964]'
+                  : 'bg-[#0E1A30] border-white/10 text-slate-400'
+              }`}
+            >
+              {voiceEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setShowMobileControls((prev) => !prev);
+              }}
+              aria-expanded={showMobileControls}
+              className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
+                showMobileControls
+                  ? 'bg-[#E5B84B] border-[#E5B84B] text-[#060D1C]'
+                  : 'bg-[#0E1A30] border-white/12 text-slate-200'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span className="font-mono-num uppercase text-[11px]">{lang}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Expandable Mobile Studio Settings Panel */}
+        {showMobileControls && (
+          <div className="rounded-2xl bg-[#0C1832] border border-white/12 p-3 space-y-3">
+            {/* Language Switcher */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-400 inline-flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5" />
+                {lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
+              </span>
+              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#060D1C] border border-white/10">
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => onChangeLang(opt.code)}
+                    className={`min-h-[32px] px-2.5 rounded-md text-xs font-semibold transition-colors ${
+                      lang === opt.code
+                        ? 'bg-[#E5B84B] text-[#060D1C]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Audio, Haptics & Accessibility Toggles */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={onToggleMusic}
+                className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                  musicEnabled
+                    ? 'bg-[#E5B84B]/15 border-[#E5B84B]/50 text-[#F2C964]'
+                    : 'bg-[#060D1C] border-white/10 text-slate-300'
+                }`}
+              >
+                <Music className="w-3.5 h-3.5" />
+                <span className="truncate">{musicEnabled ? t.musicOn : t.musicOff}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleHaptics}
+                className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                  hapticsEnabled
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                    : 'bg-[#060D1C] border-white/10 text-slate-400'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span className="truncate">{hapticsEnabled ? t.hapticsOn : t.hapticsOff}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleLiteMode}
+                className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                  liteMode
+                    ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+                    : 'bg-[#060D1C] border-white/10 text-slate-300'
+                }`}
+              >
+                <Gauge className="w-3.5 h-3.5" />
+                <span className="truncate">{t.liteModeLabel}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleLargeText}
+                className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                  largeText
+                    ? 'bg-[#E5B84B]/20 border-[#E5B84B]/60 text-[#F2C964]'
+                    : 'bg-[#060D1C] border-white/10 text-slate-300'
+                }`}
+              >
+                <Type className="w-3.5 h-3.5" />
+                <span className="truncate">{w5.largeTextLabel}</span>
+              </button>
+            </div>
+
+            {/* Voice MC Quick Controls when enabled */}
+            {voiceEnabled && (
+              <div className="space-y-2 pt-2 border-t border-white/10">
+                <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[#060D1C] border border-[#E5B84B]/30">
+                  {(
+                    [
+                      { id: 'formal', labels: { vi: 'Trang trọng', en: 'Formal', ja: '正統派', es: 'Formal' } },
+                      { id: 'playful', labels: { vi: 'Vui nhộn', en: 'Playful', ja: '陽気', es: 'Alegre' } },
+                      { id: 'dramatic', labels: { vi: 'Kịch tính', en: 'Dramatic', ja: '重厚', es: 'Épico' } },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => onSelectMcPersona(p.id)}
+                      className={`min-h-[34px] px-2 rounded-lg text-[11px] font-semibold transition-colors ${
+                        mcPersona === p.id
+                          ? 'bg-[#E5B84B] text-[#060D1C]'
+                          : 'text-slate-300'
+                      }`}
+                    >
+                      {p.labels[lang]}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onCycleVoiceRate}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-[#060D1C] border border-[#E5B84B]/35 font-mono-num text-xs font-bold text-[#F2C964]"
+                  >
+                    {voiceRate}x
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleVoiceReadOptions}
+                    className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-semibold ${
+                      voiceReadOptions
+                        ? 'bg-[#060D1C] border-[#E5B84B]/40 text-[#F2C964]'
+                        : 'bg-[#060D1C] border-white/15 text-slate-300'
+                    }`}
+                  >
+                    {voiceReadOptions
+                      ? lang === 'vi'
+                        ? 'Câu + A-D'
+                        : 'Q + A-D'
+                      : lang === 'vi'
+                        ? 'Chỉ câu hỏi'
+                        : 'Q only'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleVoiceReadExplanation}
+                    className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-semibold ${
+                      voiceReadExplanation
+                        ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                        : 'bg-[#060D1C] border-white/15 text-slate-400'
+                    }`}
+                  >
+                    {lang === 'vi'
+                      ? `Giải thích: ${voiceReadExplanation ? 'Bật' : 'Tắt'}`
+                      : `Explain: ${voiceReadExplanation ? 'On' : 'Off'}`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => voiceNarrator.testSpeaker(lang)}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-[#060D1C] border border-sky-400/40 text-xs font-semibold text-sky-300 inline-flex items-center gap-1"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>{lang === 'vi' ? 'Thử loa' : 'Test'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Footer actions: Mixer/Backup, Install PWA, Sign Out */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileControls(false);
+                  onOpenSettingsBackup();
+                }}
+                className="min-h-[36px] px-3 rounded-lg border border-cyan-400/35 bg-cyan-500/10 text-cyan-200 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Sliders className="w-3.5 h-3.5" />
+                <span>{lang === 'vi' ? 'Âm lượng & Sao lưu' : 'Mixer & Backup'}</span>
+              </button>
+
+              <div className="flex items-center gap-1.5">
+                {!isInstalled && (isInstallable || isIOS) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isInstallable) void install();
+                      else setShowIOSGuide(true);
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-lg border border-[#E5B84B]/40 bg-[#060D1C] text-xs font-semibold text-[#F2C964] inline-flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{t.installApp}</span>
+                  </button>
+                )}
+                {isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="min-h-[36px] px-2.5 rounded-lg border border-rose-400/30 bg-rose-950/30 text-xs font-semibold text-rose-200 inline-flex items-center gap-1"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>{t.signOut}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Desktop Studio Utility Strip (Language, Sound, Voice MC, Lite Mode, Cloud Sync, PWA Install) */}
+      <div className="hidden md:flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
         {/* Language Segmented Selector */}
         <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0E1A30] border border-white/10">
           <Globe className="w-4 h-4 text-slate-400 mx-2 shrink-0" />
@@ -612,6 +916,52 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </button>
               <button
                 type="button"
+                onClick={onToggleVoiceReadOptions}
+                className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap ${
+                  voiceReadOptions
+                    ? 'bg-[#0E1A30] border-[#E5B84B]/40 text-[#F2C964]'
+                    : 'bg-[#0E1A30] border-white/15 text-slate-300 hover:border-white/30'
+                }`}
+                title={
+                  lang === 'vi'
+                    ? 'Chuyển giữa Đọc cả 4 đáp án hoặc Chỉ đọc câu hỏi'
+                    : 'Switch between reading all 4 options or question only'
+                }
+              >
+                {voiceReadOptions
+                  ? lang === 'vi'
+                    ? 'Câu + A-D'
+                    : lang === 'ja'
+                      ? '問題+A-D'
+                      : 'Q + A-D'
+                  : lang === 'vi'
+                    ? 'Chỉ câu hỏi'
+                    : lang === 'ja'
+                      ? '問題のみ'
+                      : 'Q only'}
+              </button>
+              <button
+                type="button"
+                onClick={onToggleVoiceReadExplanation}
+                className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap ${
+                  voiceReadExplanation
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                    : 'bg-[#0E1A30] border-white/15 text-slate-400 hover:border-white/30'
+                }`}
+                title={
+                  lang === 'vi'
+                    ? 'Tự đọc phần giải thích sau khi chốt đáp án'
+                    : 'Automatically read the explanation after revealing the answer'
+                }
+              >
+                {lang === 'vi'
+                  ? `Giải thích: ${voiceReadExplanation ? 'Bật' : 'Tắt'}`
+                  : lang === 'ja'
+                    ? `解説: ${voiceReadExplanation ? 'ON' : 'OFF'}`
+                    : `Explain: ${voiceReadExplanation ? 'On' : 'Off'}`}
+              </button>
+              <button
+                type="button"
                 onClick={() => voiceNarrator.testSpeaker(lang)}
                 className="min-h-[42px] px-3 rounded-xl bg-[#0E1A30] border border-sky-400/40 text-xs font-semibold text-sky-300 hover:border-sky-300 inline-flex items-center gap-1.5 whitespace-nowrap"
                 title={lang === 'vi' ? 'Thử phát giọng MC ra loa ngoài' : 'Test MC Studio Loudspeaker'}
@@ -718,13 +1068,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
       {/* Mid-Run Auto-Resume Banner (Solo 15, Mock Exam, Knowledge Spire) */}
       {savedCheckpoint && onResumeCheckpoint && (
-        <div className="rounded-2xl border border-[#E5B84B]/50 bg-gradient-to-r from-[#142547] via-[#101F3B] to-[#0C1832] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-xl">
-          <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E5B84B]/20 text-[#F2C964]">
-              <Play className="h-5 w-5" />
+        <div className="rounded-2xl border border-[#E5B84B]/50 bg-gradient-to-r from-[#142547] via-[#101F3B] to-[#0C1832] px-3.5 sm:px-5 py-3 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-[#E5B84B]/20 text-[#F2C964]">
+              <Play className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div className="min-w-0">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#F2C964]">
+              <div className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-[#F2C964]">
                 {lang === 'vi'
                   ? 'Lượt chơi đang dở đã tự động lưu'
                   : lang === 'ja'
@@ -733,7 +1083,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       ? 'Partida en curso guardada automáticamente'
                       : 'In-Progress Run Auto-Saved'}
               </div>
-              <div className="mt-0.5 text-sm font-bold text-white truncate">
+              <div className="mt-0.5 text-xs sm:text-sm font-bold text-white truncate">
                 {savedCheckpoint.type === 'solo'
                   ? lang === 'vi'
                     ? `Ghế Nóng 15 Câu · Đang ở câu ${savedCheckpoint.currentIndex + 1}/${savedCheckpoint.questions.length}`
@@ -755,7 +1105,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 soundEngine.playSelect();
                 onResumeCheckpoint();
               }}
-              className="min-h-[42px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-extrabold text-xs hover:bg-[#F2C964] inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="flex-1 sm:flex-none min-h-[40px] sm:min-h-[42px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-extrabold text-xs hover:bg-[#F2C964] inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Play className="h-3.5 w-3.5" />
               <span>
@@ -777,7 +1127,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 }}
                 aria-label="Discard saved run"
                 title={lang === 'vi' ? 'Hủy lượt lưu' : 'Discard saved run'}
-                className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-300 hover:border-rose-400/50 hover:text-rose-300"
+                className="flex min-h-[40px] min-w-[40px] sm:min-h-[42px] sm:min-w-[42px] items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-300 hover:border-rose-400/50 hover:text-rose-300"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -787,38 +1137,38 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       )}
 
       {/* 2-Column Broadcast Hero Split (items-stretch for balanced height) */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 rounded-2xl bg-[#0E1A30] border border-white/10 p-6 sm:p-9 flex flex-col justify-between gap-8">
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <span className="text-[#F2C964] font-semibold">{featuredPack.title[lang]}</span>
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
+        <div className="lg:col-span-7 rounded-2xl bg-[#0E1A30] border border-white/10 p-4 sm:p-9 flex flex-col justify-between gap-4 sm:gap-8">
+          <div className="space-y-3 sm:space-y-4">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-400">
+              <span className="text-[#F2C964] font-semibold truncate max-w-[190px] sm:max-w-none">{featuredPack.title[lang]}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">
                 {offlineQuestionCount}/{TOTAL_BUILTIN_QUESTIONS_COUNT}+ {t.questionsReady}
               </span>
-              <span aria-hidden="true">·</span>
-              <span>{isOnline ? t.onlineReady : t.offlinePlayBtn}</span>
+              <span className="hidden sm:inline" aria-hidden="true">·</span>
+              <span className="hidden sm:inline">{isOnline ? t.onlineReady : t.offlinePlayBtn}</span>
             </div>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-[2.65rem] font-display font-extrabold text-white leading-[1.12] tracking-tight">
+            <h1 className="text-2xl sm:text-4xl lg:text-[2.65rem] font-display font-extrabold text-white leading-[1.15] sm:leading-[1.12] tracking-tight">
               {t.heroTitle}
             </h1>
 
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+            <p className="text-xs sm:text-base text-slate-300 leading-relaxed max-w-xl line-clamp-2 sm:line-clamp-none">
               {t.heroSubtitle}
             </p>
 
-            {/* Interactive Topic Filter Bar */}
-            <div className="pt-1 space-y-2">
-              <div className="text-xs text-slate-400">{t.categoryFilterTitle}</div>
-              <div className="flex flex-wrap gap-1.5">
+            {/* Interactive Topic Filter Bar — Single horizontal row on mobile */}
+            <div className="pt-0.5 sm:pt-1 space-y-1.5 sm:space-y-2">
+              <div className="text-[11px] sm:text-xs text-slate-400">{t.categoryFilterTitle}</div>
+              <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 -mx-1 px-1 pb-0.5">
                 {topicOptions.map((cat) => {
                   const active = selectedCategory === cat;
                   return (
                     <button
                       key={cat}
                       onClick={() => onSelectCategory(cat)}
-                      className={`min-h-[36px] px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      className={`min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                         active
                           ? 'bg-[#E5B84B] text-[#060D1C] font-semibold'
                           : 'bg-[#060D1C] text-slate-300 border border-white/10 hover:border-white/25 hover:text-white'
@@ -832,50 +1182,52 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3">
             <button
               onClick={onStartSolo}
-              className="min-h-[52px] px-7 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm sm:text-base hover:bg-[#F2C964] active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[46px] sm:min-h-[52px] px-6 sm:px-7 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-sm sm:text-base hover:bg-[#F2C964] active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Play className="w-4 h-4 fill-current" />
               {t.startSolo}
             </button>
 
-            <button
-              onClick={onOpenMultiplayer}
-              className="min-h-[52px] px-5 rounded-xl border border-white/15 bg-[#060D1C] text-white font-semibold text-sm hover:border-[#E5B84B]/60 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              <Users className="w-4 h-4 text-[#E5B84B]" />
-              {t.challengeFriends}
-            </button>
+            <div className="grid grid-cols-2 sm:contents gap-2">
+              <button
+                onClick={onOpenMultiplayer}
+                className="min-h-[44px] sm:min-h-[52px] px-3 sm:px-5 rounded-xl border border-white/15 bg-[#060D1C] text-white font-semibold text-xs sm:text-sm hover:border-[#E5B84B]/60 transition-colors inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap"
+              >
+                <Users className="w-4 h-4 text-[#E5B84B] shrink-0" />
+                <span className="truncate">{t.challengeFriends}</span>
+              </button>
 
-            <button
-              onClick={onOpenPacks}
-              className="min-h-[52px] px-5 rounded-xl border border-white/12 bg-transparent text-slate-300 font-medium text-sm hover:text-white hover:border-white/25 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              {isOnline ? <Download className="w-4 h-4" /> : <WifiOff className="w-4 h-4" />}
-              {t.offlinePlayBtn}
-            </button>
+              <button
+                onClick={onOpenPacks}
+                className="min-h-[44px] sm:min-h-[52px] px-3 sm:px-5 rounded-xl border border-white/12 bg-transparent text-slate-300 font-medium text-xs sm:text-sm hover:text-white hover:border-white/25 transition-colors inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap"
+              >
+                {isOnline ? <Download className="w-4 h-4 shrink-0" /> : <WifiOff className="w-4 h-4 shrink-0" />}
+                <span className="truncate">{t.offlinePlayBtn}</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Hero Visual Anchor */}
-        <div className="lg:col-span-5 relative rounded-2xl overflow-hidden border border-white/10 bg-[#0E1A30] min-h-[260px] lg:h-full">
+        {/* Hero Visual Anchor — Sleek compact banner on mobile */}
+        <div className="lg:col-span-5 relative rounded-2xl overflow-hidden border border-white/10 bg-[#0E1A30] h-36 sm:h-56 lg:h-full lg:min-h-[260px]">
           <img
             src={ASSETS.studioStage}
             alt={t.brandName}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#060D1C] via-[#060D1C]/40 to-transparent" />
-          <div className="absolute bottom-0 inset-x-0 p-5 sm:p-6 space-y-2">
-            <div className="text-xs text-[#F2C964] font-medium">
+          <div className="absolute inset-0 bg-gradient-to-t from-[#060D1C] via-[#060D1C]/45 to-transparent" />
+          <div className="absolute bottom-0 inset-x-0 p-3.5 sm:p-6 space-y-1 sm:space-y-2">
+            <div className="text-[11px] sm:text-xs text-[#F2C964] font-medium">
               {t.weeklyDropLabel} · {featuredPack.releasedAt}
             </div>
-            <div className="font-display font-bold text-lg text-white">
+            <div className="font-display font-bold text-base sm:text-lg text-white leading-snug">
               {featuredPack.title[lang]}
             </div>
-            <p className="text-xs text-slate-300 line-clamp-2">
+            <p className="hidden sm:block text-xs text-slate-300 line-clamp-2">
               {featuredPack.description[lang]}
             </p>
           </div>
@@ -883,13 +1235,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       </section>
 
       {/* Daily Hub: Daily 15-Question Challenge + 7-Day Login Streak */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-stretch">
         {/* Daily Challenge Card */}
-        <div className="lg:col-span-6 rounded-2xl bg-[#11203B] border border-[#E5B84B]/35 p-5 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-1.5">
+        <div className="lg:col-span-6 rounded-2xl bg-[#11203B] border border-[#E5B84B]/35 p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4">
+          <div className="space-y-1 sm:space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[#F2C964] inline-flex items-center gap-1.5">
-                <Flame className="w-4 h-4" />
+                <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 {t.dailyModeTag} · {todayKey}
               </span>
               {dailyDoneToday && (
@@ -899,15 +1251,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </span>
               )}
             </div>
-            <h2 className="font-display font-bold text-lg text-white">{t.dailyChallengeTitle}</h2>
-            <p className="text-xs sm:text-sm text-slate-300">{t.dailyChallengeDesc}</p>
+            <h2 className="font-display font-bold text-base sm:text-lg text-white">{t.dailyChallengeTitle}</h2>
+            <p className="text-xs sm:text-sm text-slate-300 line-clamp-2 sm:line-clamp-none">{t.dailyChallengeDesc}</p>
           </div>
 
-          <div className="flex items-center justify-between gap-3 pt-2">
+          <div className="flex items-center justify-between gap-3 pt-1 sm:pt-2">
             <span className="font-mono-num text-xs text-emerald-300 font-semibold">+300 Gold</span>
             <button
               onClick={onStartDaily}
-              className="min-h-[44px] px-5 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[40px] sm:min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs sm:text-sm hover:bg-[#F2C964] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               {t.dailyChallengePlay}
@@ -916,12 +1268,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
 
         {/* 7-Day Check-In Streak Card */}
-        <div className="lg:col-span-6 rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
-                <CalendarCheck className="w-4 h-4 text-emerald-400" />
-                {t.dailyCheckInTitle}
+        <div className="lg:col-span-6 rounded-2xl bg-[#0E1A30] border border-white/10 p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="space-y-0.5 min-w-0">
+              <h2 className="font-display font-bold text-sm sm:text-lg text-white flex items-center gap-1.5 sm:gap-2 truncate">
+                <CalendarCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="truncate">{t.dailyCheckInTitle}</span>
               </h2>
               <p className="text-xs text-slate-400 font-mono-num">
                 {profile.loginStreak} {t.dayStreak}
@@ -933,7 +1285,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 soundEngine.playMilestone();
                 onDailyCheckIn();
               }}
-              className={`min-h-[42px] px-4 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[38px] sm:min-h-[42px] px-3 sm:px-4 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                 checkedInToday
                   ? 'border border-emerald-500/35 bg-emerald-950/35 text-emerald-300 cursor-default'
                   : 'bg-emerald-400 text-[#060D1C] hover:bg-emerald-300'
@@ -943,7 +1295,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5">
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
             {DAILY_CHECKIN_REWARDS.map((slot) => {
               const isPast = checkedInToday
                 ? slot.day <= activeCycleDay
@@ -952,7 +1304,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               return (
                 <div
                   key={slot.day}
-                  className={`rounded-xl border py-2 px-1 text-center transition-colors ${
+                  className={`rounded-lg sm:rounded-xl border py-1.5 sm:py-2 px-0.5 sm:px-1 text-center transition-colors ${
                     isPast
                       ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
                       : isTodayTarget
@@ -960,8 +1312,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         : 'bg-[#060D1C] border-white/8 text-slate-400'
                   }`}
                 >
-                  <div className="text-[10px] font-mono-num">D{slot.day}</div>
-                  <div className="mt-0.5 text-[11px] font-mono-num font-bold">
+                  <div className="text-[9px] sm:text-[10px] font-mono-num">D{slot.day}</div>
+                  <div className="mt-0.5 text-[10px] sm:text-[11px] font-mono-num font-bold">
                     {isPast ? '✓' : `+${slot.gold}`}
                   </div>
                 </div>
@@ -970,10 +1322,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
 
           {/* Streak Freeze Shield Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">
-            <div className="inline-flex items-center gap-1.5 text-xs text-cyan-200">
-              <ShieldCheck className="w-4 h-4 text-cyan-300 shrink-0" />
-              <span>
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/8">
+            <div className="inline-flex items-center gap-1.5 text-xs text-cyan-200 min-w-0 truncate">
+              <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300 shrink-0" />
+              <span className="truncate">
                 {lang === 'vi'
                   ? `Khiên giữ chuỗi: ${streakFreezes}/5`
                   : lang === 'ja'
@@ -987,16 +1339,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               type="button"
               disabled={streakFreezes >= 5 || profile.goldCoins < 200}
               onClick={onBuyStreakFreeze}
-              className="min-h-[34px] px-3 rounded-lg border border-cyan-400/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40 text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[34px] px-2.5 sm:px-3 rounded-lg border border-cyan-400/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               {streakFreezes >= 5
                 ? lang === 'vi'
-                  ? 'Đã đầy 5/5'
+                  ? 'Đầy 5/5'
                   : 'Max 5/5'
                 : lang === 'vi'
-                  ? 'Mua Khiên (200G)'
-                  : 'Buy Shield (200G)'}
+                  ? 'Mua (200G)'
+                  : 'Buy (200G)'}
             </button>
           </div>
         </div>
@@ -2078,20 +2430,20 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           .filter((m): m is ModeCardItem => Boolean(m));
 
         return (
-          <section className="space-y-4">
+          <section className="space-y-3 sm:space-y-4">
             {/* Pinned Favorites + Recently Played + Surprise Me + Quick Launcher */}
-            <div className="rounded-2xl bg-[#0C1832] border border-white/10 px-4 py-3 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300 shrink-0">
+            <div className="rounded-2xl bg-[#0C1832] border border-white/10 px-3 sm:px-4 py-2.5 sm:py-3 space-y-2">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 sm:gap-3">
+                <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                  <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold uppercase tracking-wider text-amber-300 shrink-0">
                     <Pin className="w-3.5 h-3.5" />
-                    {lang === 'vi' ? 'Ghim nhanh' : 'Pinned'}:
+                    {lang === 'vi' ? 'Ghim' : 'Pinned'}:
                   </span>
                   {pinnedModesList.length === 0 ? (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 truncate">
                       {lang === 'vi'
-                        ? 'Bấm biểu tượng ghim trên thẻ chế độ để thêm lối tắt'
-                        : 'Tap the pin icon on any mode card to pin it here'}
+                        ? 'Bấm ghim trên thẻ để tạo lối tắt'
+                        : 'Tap pin on any card for shortcuts'}
                     </span>
                   ) : (
                     pinnedModesList.map((m) => (
@@ -2102,20 +2454,20 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           soundEngine.playClick();
                           m.onLaunch();
                         }}
-                        className="min-h-[34px] px-3 rounded-xl border border-white/12 bg-slate-900/80 hover:border-amber-400/50 hover:text-amber-200 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                        className="min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-3 rounded-xl border border-white/12 bg-slate-900/80 hover:border-amber-400/50 hover:text-amber-200 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
                       >
                         <span className={m.tagColor}>{m.icon}</span>
-                        <span className="max-w-[140px] truncate">{m.title}</span>
+                        <span className="max-w-[125px] sm:max-w-[140px] truncate">{m.title}</span>
                       </button>
                     ))
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleSurpriseMe}
-                    className="min-h-[36px] px-3 rounded-xl border border-violet-400/40 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                    className="min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-xl border border-violet-400/40 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
                   >
                     <Shuffle className="w-3.5 h-3.5" />
                     <span>
@@ -2135,7 +2487,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       soundEngine.playClick();
                       onOpenQuickLauncher();
                     }}
-                    className="min-h-[36px] px-3 rounded-xl border border-amber-400/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20 text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition"
+                    className="min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-xl border border-amber-400/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
                   >
                     <Search className="w-3.5 h-3.5" />
                     <span>{lang === 'vi' ? 'Mở nhanh' : 'Launcher'}</span>
@@ -2150,7 +2502,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       soundEngine.playClick();
                       onOpenSettingsBackup();
                     }}
-                    className="min-h-[36px] px-3 rounded-xl border border-cyan-400/35 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                    className="hidden sm:inline-flex min-h-[36px] px-3 rounded-xl border border-cyan-400/35 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20 text-xs font-semibold items-center gap-1.5 whitespace-nowrap shrink-0 transition"
                   >
                     <Sliders className="w-3.5 h-3.5" />
                     <span>{lang === 'vi' ? 'Âm lượng & Sao lưu' : 'Mixer & Backup'}</span>
@@ -2159,8 +2511,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </div>
 
               {recentModesList.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/8">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300 shrink-0">
+                <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 sm:gap-2 pt-2 border-t border-white/8">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-sky-300 shrink-0">
                     <History className="w-3.5 h-3.5" />
                     {lang === 'vi' ? 'Vừa chơi' : lang === 'ja' ? '最近プレイ' : lang === 'es' ? 'Recientes' : 'Recent'}:
                   </span>
@@ -2172,10 +2524,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         soundEngine.playClick();
                         m.onLaunch();
                       }}
-                      className="min-h-[32px] px-2.5 rounded-lg border border-sky-400/25 bg-sky-500/10 hover:border-sky-300/60 text-xs font-medium text-sky-100 inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                      className="min-h-[30px] sm:min-h-[32px] px-2.5 rounded-lg border border-sky-400/25 bg-sky-500/10 hover:border-sky-300/60 text-xs font-medium text-sky-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
                     >
                       <span className={m.tagColor}>{m.icon}</span>
-                      <span className="max-w-[140px] truncate">{m.title}</span>
+                      <span className="max-w-[125px] sm:max-w-[140px] truncate">{m.title}</span>
                     </button>
                   ))}
                 </div>
@@ -2183,22 +2535,22 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </div>
 
             {/* Today's Spotlight Strip */}
-            <div className="rounded-2xl bg-[#11203B] border border-[#E5B84B]/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-200 min-w-0">
+            <div className="rounded-2xl bg-[#11203B] border border-[#E5B84B]/30 px-3.5 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-200 min-w-0">
                 <Sparkles className="w-4 h-4 text-[#F2C964] shrink-0" />
                 <span className="font-medium truncate">{spotlight.label}</span>
               </div>
               <button
                 type="button"
                 onClick={spotlight.action}
-                className="min-h-[36px] px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[34px] sm:min-h-[36px] px-3 sm:px-4 rounded-xl bg-[#E5B84B] text-[#060D1C] font-bold text-xs hover:bg-[#F2C964] transition-colors whitespace-nowrap shrink-0"
               >
                 {spotlight.cta}
               </button>
             </div>
 
-            {/* Goal-Based Play Style Filter Strip */}
-            <div className="flex flex-wrap items-center gap-1.5">
+            {/* Goal-Based Play Style Filter Strip — Single row scroll on mobile */}
+            <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 -mx-1 px-1 pb-0.5">
               {goalFilterOptions.map((opt) => {
                 const active = !qLower && goalFilter === opt.id;
                 return (
@@ -2210,7 +2562,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       setModeQuery('');
                       setGoalFilter(opt.id);
                     }}
-                    className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold transition whitespace-nowrap ${
+                    className={`min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold transition whitespace-nowrap shrink-0 ${
                       active
                         ? 'border-[#E5B84B] bg-[#E5B84B]/20 text-[#F8E2A0]'
                         : 'border-white/10 bg-[#0E1A30] text-slate-300 hover:border-white/25 hover:text-white'
@@ -2223,9 +2575,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </div>
 
             {/* 4-Tab Segmented Explorer Header + Quick Mode Search */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
               <div
-                className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0E1A30] border border-white/10"
+                className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0E1A30] border border-white/10"
                 role="tablist"
                 aria-label="Arena Mode Categories"
               >
@@ -2243,7 +2595,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         setGoalFilter('all');
                         setHubTab(tab.id);
                       }}
-                      className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      className={`min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                         active
                           ? 'bg-[#E5B84B] text-[#060D1C]'
                           : 'text-slate-300 hover:text-white'
@@ -2278,7 +2630,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           ? 'Buscar modo (4x4, Triatlón, QR...)'
                           : 'Quick search modes (4x4, Triathlon, QR...)'
                   }
-                  className="w-full min-h-[42px] pl-10 pr-9 rounded-xl bg-[#0E1A30] border border-white/12 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E5B84B]/60"
+                  className="w-full min-h-[40px] sm:min-h-[42px] pl-10 pr-9 rounded-xl bg-[#0E1A30] border border-white/12 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E5B84B]/60"
                 />
                 {modeQuery && (
                   <button
@@ -2295,7 +2647,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
             {/* Active Tab / Filtered Mode Cards Grid */}
             {visibleModes.length === 0 ? (
-              <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-8 text-center space-y-3">
+              <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-6 sm:p-8 text-center space-y-3">
                 <p className="text-sm text-slate-300">
                   {lang === 'vi'
                     ? `Không tìm thấy chế độ phù hợp với "${modeQuery}".`
@@ -2310,17 +2662,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5 items-stretch">
                 {visibleModes.map((item) => {
                   const pinKey = item.id === 'solo-classic' ? 'solo' : item.id;
                   const isPinned = pinnedModeIds.includes(pinKey);
                   return (
                     <div
                       key={item.id}
-                      className={`rounded-2xl ${item.bgClass} border ${item.accentBorder} p-5 flex flex-col justify-between gap-4`}
+                      className={`rounded-2xl ${item.bgClass} border ${item.accentBorder} p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4`}
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="space-y-1.5 sm:space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs">
                           <span className={`font-semibold ${item.tagColor} inline-flex items-center gap-1.5 min-w-0 truncate`}>
                             <span className="shrink-0">{item.icon}</span>
                             <span className="truncate">{item.tag}</span>
@@ -2342,12 +2694,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             </button>
                           </div>
                         </div>
-                        <h2 className="font-display font-bold text-base sm:text-lg text-white leading-snug">
+                        <h2 className="font-display font-bold text-sm sm:text-lg text-white leading-snug">
                           {item.title}
                         </h2>
-                        <p className="text-xs text-slate-300 leading-relaxed">{item.desc}</p>
+                        <p className="text-xs text-slate-300 leading-relaxed line-clamp-2 sm:line-clamp-none">
+                          {item.desc}
+                        </p>
                       </div>
-                      <div className="flex items-center justify-between gap-3 pt-1 border-t border-white/8">
+                      <div className="flex items-center justify-between gap-2.5 sm:gap-3 pt-2 border-t border-white/8">
                         <span className="text-[11px] text-slate-400 font-mono-num truncate">
                           {item.footerNote}
                         </span>
@@ -2355,7 +2709,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           type="button"
                           disabled={item.disabled}
                           onClick={item.onLaunch}
-                          className={`min-h-[40px] px-4 rounded-xl font-bold text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40 ${item.btnClass}`}
+                          className={`min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 rounded-xl font-bold text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40 ${item.btnClass}`}
                         >
                           {item.ctaIcon}
                           <span>{item.ctaLabel}</span>
@@ -2380,9 +2734,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       />
 
       {/* Daily Quests + Season Pass Quick Strip */}
-      <section className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/10">
-          <div className="space-y-1">
+      <section className="rounded-2xl bg-[#0E1A30] border border-white/10 p-4 sm:p-6 space-y-4 sm:space-y-5">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 sm:gap-4 pb-3.5 sm:pb-4 border-b border-white/10">
+          <div className="space-y-0.5 sm:space-y-1">
             <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-[#E5B84B]" />
               {w3.questsTitle}
@@ -2390,22 +2744,22 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <p className="text-xs text-slate-400">{w3.questsSub}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-2 -mx-1 px-1 pb-0.5">
             <button
               type="button"
               onClick={onOpenWheel}
-              className={`min-h-[40px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors ${
+              className={`min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 hasFreeWheelSpin
                   ? 'bg-[#E5B84B] text-[#060D1C] hover:bg-[#F2C964]'
                   : 'bg-[#060D1C] border border-[#E5B84B]/40 text-[#F2C964] hover:border-[#E5B84B]'
               }`}
             >
-              <Gift className="w-4 h-4" />
+              <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>
                 {lang === 'vi'
                   ? hasFreeWheelSpin
-                    ? 'Vòng Quay (Miễn Phí!)'
-                    : 'Vòng Quay Trường Quay'
+                    ? 'Vòng Quay (Free!)'
+                    : 'Vòng Quay'
                   : hasFreeWheelSpin
                     ? 'Daily Wheel (Free!)'
                     : 'Studio Wheel'}
@@ -2414,24 +2768,24 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenIqRadar}
-              className="min-h-[40px] px-4 rounded-xl bg-[#060D1C] border border-sky-400/40 text-xs font-semibold text-sky-300 hover:border-sky-300 inline-flex items-center gap-2 whitespace-nowrap"
+              className="min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl bg-[#060D1C] border border-sky-400/40 text-xs font-semibold text-sky-300 hover:border-sky-300 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <Brain className="w-4 h-4" />
-              <span>{lang === 'vi' ? 'Radar IQ 8 Trục' : '8-Axis IQ Radar'}</span>
+              <Brain className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span>{lang === 'vi' ? 'Radar IQ' : 'IQ Radar'}</span>
             </button>
             <button
               type="button"
               onClick={onOpenTrophyCase}
-              className="min-h-[40px] px-4 rounded-xl bg-[#060D1C] border border-amber-400/40 text-xs font-semibold text-[#F2C964] hover:border-[#E5B84B] inline-flex items-center gap-2 whitespace-nowrap"
+              className="min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl bg-[#060D1C] border border-amber-400/40 text-xs font-semibold text-[#F2C964] hover:border-[#E5B84B] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <Trophy className="w-4 h-4" />
-              <span>{lang === 'vi' ? 'Tủ Cúp Vinh Danh' : 'Trophy Case'}</span>
+              <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span>{lang === 'vi' ? 'Tủ Cúp' : 'Trophy Case'}</span>
             </button>
             <button
               onClick={onOpenRewards}
-              className="min-h-[40px] px-4 rounded-xl bg-[#060D1C] border border-[#E5B84B]/40 text-xs font-semibold text-[#F2C964] hover:border-[#E5B84B] inline-flex items-center gap-2 whitespace-nowrap"
+              className="min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl bg-[#060D1C] border border-[#E5B84B]/40 text-xs font-semibold text-[#F2C964] hover:border-[#E5B84B] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <Crown className="w-4 h-4" />
+              <Crown className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>
                 {w3.seasonPassLabel} · Lv.{seasonLevel}/15
               </span>
@@ -2441,12 +2795,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
         {/* Season Pass Mini Bar */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-slate-400 font-mono-num">
-            <span>
+          <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-400 font-mono-num">
+            <span className="truncate">
               {activeTitle ? `${activeTitle} · ` : ''}Season Lv.{seasonLevel}
             </span>
-            <span>
-              {(profile.seasonXp ?? 0).toLocaleString()} / {(15 * XP_PER_SEASON_LEVEL).toLocaleString()} XP (Next: {nextTierXp} XP)
+            <span className="shrink-0">
+              {(profile.seasonXp ?? 0).toLocaleString()} / {(15 * XP_PER_SEASON_LEVEL).toLocaleString()} XP
+              <span className="hidden sm:inline"> (Next: {nextTierXp} XP)</span>
             </span>
           </div>
           <div className="h-2 rounded-full bg-[#060D1C] overflow-hidden">
@@ -2458,7 +2813,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
 
         {/* 3 Daily Quests */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3.5">
           {todaysQuests.map((quest) => {
             const currentVal = Math.min(quest.target, dailyQuests.progress[quest.id] ?? 0);
             const pct = Math.min(100, Math.round((currentVal / quest.target) * 100));
@@ -2468,7 +2823,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             return (
               <div
                 key={quest.id}
-                className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
+                className={`rounded-xl border p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 ${
                   isClaimed
                     ? 'bg-emerald-950/20 border-emerald-500/30'
                     : canClaim
@@ -2476,7 +2831,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       : 'bg-[#060D1C] border-white/10'
                 }`}
               >
-                <div className="space-y-2">
+                <div className="space-y-1.5 sm:space-y-2">
                   <div className="text-xs font-semibold text-white leading-snug">
                     {quest.title[lang]}
                   </div>
@@ -2520,11 +2875,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
 
         {/* Weekly Mastery Goal Tracker (30 / 60 / 100 Questions) */}
-        <div className="rounded-xl bg-[#060D1C] border border-white/10 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-              <Trophy className="w-4 h-4 text-[#E5B84B]" />
-              <span>
+        <div className="rounded-xl bg-[#060D1C] border border-white/10 p-3.5 sm:p-4 space-y-2.5 sm:space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-white flex items-center gap-1.5 min-w-0 truncate">
+              <Trophy className="w-4 h-4 text-[#E5B84B] shrink-0" />
+              <span className="truncate">
                 {lang === 'vi'
                   ? `Mục Tiêu Tuần (${weeklyGoal.weekKey})`
                   : lang === 'ja'
@@ -2534,7 +2889,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       : `Weekly Mastery Goal (${weeklyGoal.weekKey})`}
               </span>
             </div>
-            <span className="font-mono-num text-xs text-[#F2C964] font-bold">
+            <span className="font-mono-num text-xs text-[#F2C964] font-bold shrink-0">
               {Math.min(100, weeklyGoal.answeredCount)}/100 Q
             </span>
           </div>
@@ -2546,7 +2901,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
             {(
               [
                 { target: 30 as const, reward: '+200G' },
@@ -2562,7 +2917,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   type="button"
                   disabled={!ready}
                   onClick={() => onClaimWeeklyGoalTier(tier.target)}
-                  className={`min-h-[38px] px-2.5 py-1.5 rounded-lg border text-center transition-colors ${
+                  className={`min-h-[38px] px-1.5 sm:px-2.5 py-1.5 rounded-lg border text-center transition-colors ${
                     claimed
                       ? 'bg-emerald-950/40 border-emerald-500/35 text-emerald-300 cursor-default'
                       : ready
@@ -2582,31 +2937,31 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       </section>
 
       {/* Full-width 4-Column Player Summary Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5">
-          <div className="text-xs text-slate-400">{t.scoreCol}</div>
-          <div className="mt-2 font-mono-num text-xl sm:text-2xl font-bold text-[#F2C964]">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs text-slate-400">{t.scoreCol}</div>
+          <div className="mt-1 sm:mt-2 font-mono-num text-base sm:text-2xl font-bold text-[#F2C964] truncate">
             {formatBestScore(profile.bestScore, lang)}
           </div>
         </div>
-        <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5">
-          <div className="text-xs text-slate-400">{t.highestReached}</div>
-          <div className="mt-2 font-mono-num text-xl sm:text-2xl font-bold text-white">
+        <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs text-slate-400">{t.highestReached}</div>
+          <div className="mt-1 sm:mt-2 font-mono-num text-base sm:text-2xl font-bold text-white">
             {profile.highestLevel} / 15
           </div>
         </div>
-        <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5">
-          <div className="text-xs text-slate-400 flex items-center gap-1.5">
-            <Swords className="w-3.5 h-3.5 text-[#E5B84B]" />
-            {t.rankedMatchTag}
+        <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs text-slate-400 flex items-center gap-1">
+            <Swords className="w-3.5 h-3.5 text-[#E5B84B] shrink-0" />
+            <span className="truncate">{t.rankedMatchTag}</span>
           </div>
-          <div className="mt-2 font-mono-num text-lg sm:text-xl font-bold text-sky-300 truncate">
+          <div className="mt-1 sm:mt-2 font-mono-num text-sm sm:text-xl font-bold text-sky-300 truncate">
             {t.pvpDivisions[pvpDivision]} · {profile.pvpRating}
           </div>
         </div>
-        <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5">
-          <div className="text-xs text-slate-400">{t.goldEarned}</div>
-          <div className="mt-2 font-mono-num text-xl sm:text-2xl font-bold text-emerald-400">
+        <div className="rounded-2xl bg-[#0E1A30] border border-white/10 p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs text-slate-400">{t.goldEarned}</div>
+          <div className="mt-1 sm:mt-2 font-mono-num text-base sm:text-2xl font-bold text-emerald-400">
             {profile.goldCoins.toLocaleString()}
           </div>
         </div>

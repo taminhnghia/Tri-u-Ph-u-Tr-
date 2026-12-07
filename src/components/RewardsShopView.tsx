@@ -7,7 +7,9 @@ import {
   Lightbulb,
   Lock,
   Palette,
+  ReceiptText,
   Shield,
+  ShieldCheck,
   Snowflake,
   Sparkles,
   Trophy,
@@ -32,12 +34,14 @@ import type {
   RewardDefinition,
   SeasonPassTier,
   StudioThemeId,
+  TransactionRecord,
   UserProfileData,
 } from '../types/game.ts';
 
 interface RewardsShopViewProps {
   lang: Language;
   profile: UserProfileData;
+  transactions: TransactionRecord[];
   onClaimReward: (reward: RewardDefinition) => Promise<void>;
   onBuyItem: (item: ItemType, cost: number) => void;
   onEquipFrame: (frame: AvatarFrameId) => void;
@@ -51,6 +55,11 @@ const LABELS: Record<
   {
     tabShopPass: string;
     tabAwards: string;
+    tabLedger: string;
+    ledgerTitle: string;
+    ledgerLockNote: string;
+    ledgerEmpty: string;
+    balanceAfterLabel: string;
     seasonPassTitle: string;
     seasonLevelLabel: string;
     themesTitle: string;
@@ -66,6 +75,12 @@ const LABELS: Record<
   vi: {
     tabShopPass: 'Mùa giải & Tùy biến',
     tabAwards: 'Thành tựu & Quà độc quyền',
+    tabLedger: 'Lịch sử giao dịch',
+    ledgerTitle: 'Sổ Giao Dịch Bất Biến (Đã Khóa)',
+    ledgerLockNote:
+      'Mọi giao dịch Gold, mua vật phẩm, mở khóa chủ đề và nhận thưởng đều được khóa bảo vệ vĩnh viễn trên Cloud — cập nhật tính năng mới không làm mất dữ liệu.',
+    ledgerEmpty: 'Chưa có giao dịch nào được ghi nhận. Hãy chơi trận đầu tiên hoặc mua vật phẩm để ghi sổ.',
+    balanceAfterLabel: 'Số dư sau GD',
     seasonPassTitle: 'Season Pass Mùa Giải (15 Cấp)',
     seasonLevelLabel: 'Cấp mùa giải',
     themesTitle: 'Chủ Đề Ánh Sáng Trường Quay',
@@ -80,6 +95,12 @@ const LABELS: Record<
   en: {
     tabShopPass: 'Season Pass & Armory',
     tabAwards: 'Achievements & Exclusives',
+    tabLedger: 'Transactions',
+    ledgerTitle: 'Immutable Transaction Ledger (Locked)',
+    ledgerLockNote:
+      'All Gold rewards, shop purchases, unlocked themes, and claims are permanently locked in Cloud storage — future feature updates will never erase your data.',
+    ledgerEmpty: 'No transactions recorded yet. Finish a match or purchase an item to see your ledger.',
+    balanceAfterLabel: 'Balance',
     seasonPassTitle: 'Season Pass Track (15 Tiers)',
     seasonLevelLabel: 'Season Level',
     themesTitle: 'Studio Lighting Themes',
@@ -94,6 +115,12 @@ const LABELS: Record<
   ja: {
     tabShopPass: 'シーズンパス＆ショップ',
     tabAwards: '実績＆限定報酬',
+    tabLedger: '取引履歴',
+    ledgerTitle: '不変の取引台帳（保護ロック済）',
+    ledgerLockNote:
+      'ゴールド獲得・ショップ購入・テーマ解放の履歴はクラウドに永続ロックされ、今後のアップデートでも保持されます。',
+    ledgerEmpty: 'まだ取引履歴がありません。対戦やショップ購入で記録されます。',
+    balanceAfterLabel: '残高',
     seasonPassTitle: 'シーズンパス（全15ティア）',
     seasonLevelLabel: 'シーズンLv',
     themesTitle: 'スタジオ照明テーマ',
@@ -108,6 +135,12 @@ const LABELS: Record<
   es: {
     tabShopPass: 'Pase y Tienda',
     tabAwards: 'Logros y Exclusivos',
+    tabLedger: 'Historial',
+    ledgerTitle: 'Registro Inmutable de Transacciones',
+    ledgerLockNote:
+      'Todas tus compras, desbloqueos y recompensas de Gold quedan bloqueadas de forma permanente en la nube aunque actualicemos funciones.',
+    ledgerEmpty: 'Aún no hay transacciones registradas. Juega o compra un objeto para verlo aquí.',
+    balanceAfterLabel: 'Saldo',
     seasonPassTitle: 'Pase de Temporada (15 Niveles)',
     seasonLevelLabel: 'Nivel Temporada',
     themesTitle: 'Temas de Plató',
@@ -124,6 +157,7 @@ const LABELS: Record<
 export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
   lang,
   profile,
+  transactions,
   onClaimReward,
   onBuyItem,
   onEquipFrame,
@@ -133,7 +167,7 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
 }) => {
   const t = TRANSLATIONS[lang];
   const l = LABELS[lang];
-  const [activeTab, setActiveTab] = useState<'shop' | 'awards'>('shop');
+  const [activeTab, setActiveTab] = useState<'shop' | 'awards' | 'ledger'>('shop');
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const unlockedFrames = getUnlockedFrames(profile.achievements);
   const unlockedTitles = getUnlockedTitles(profile);
@@ -187,21 +221,32 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8 space-y-8">
+    <div className="mx-auto max-w-6xl px-3 sm:px-4 py-4 sm:py-8 space-y-5 sm:space-y-8">
       {/* Header & Gold Balance */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-white/10">
-        <div className="space-y-2">
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-white">
-            {t.rewardsTitle}
-          </h1>
-          <p className="text-sm text-slate-400 max-w-2xl">{t.rewardsSubtitle}</p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 pb-4 sm:pb-6 border-b border-white/10">
+        <div className="flex items-start justify-between gap-3 sm:block space-y-0 sm:space-y-2">
+          <div className="space-y-1 min-w-0">
+            <h1 className="text-xl sm:text-3xl font-display font-bold text-white">
+              {t.rewardsTitle}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-400 max-w-2xl line-clamp-2 sm:line-clamp-none">
+              {t.rewardsSubtitle}
+            </p>
+          </div>
+
+          <div className="sm:hidden inline-flex items-center gap-1.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/35 px-3 py-2 shrink-0">
+            <Coins className="w-4 h-4 text-[#E5B84B]" />
+            <span className="font-mono-num text-sm font-bold text-[#F2C964]">
+              {profile.goldCoins.toLocaleString()}
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="inline-flex items-center p-1 rounded-xl bg-[#0E1A30] border border-white/10">
+        <div className="flex items-center gap-3 shrink-0 min-w-0">
+          <div className="flex flex-nowrap overflow-x-auto no-scrollbar items-center p-1 rounded-xl bg-[#0E1A30] border border-white/10 w-full sm:w-auto">
             <button
               onClick={() => setActiveTab('shop')}
-              className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[36px] sm:min-h-[38px] px-3 sm:px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'shop'
                   ? 'bg-[#E5B84B] text-[#060D1C]'
                   : 'text-slate-300 hover:text-white'
@@ -211,7 +256,7 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
             </button>
             <button
               onClick={() => setActiveTab('awards')}
-              className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[36px] sm:min-h-[38px] px-3 sm:px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'awards'
                   ? 'bg-[#E5B84B] text-[#060D1C]'
                   : 'text-slate-300 hover:text-white'
@@ -219,9 +264,20 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
             >
               {l.tabAwards}
             </button>
+            <button
+              onClick={() => setActiveTab('ledger')}
+              className={`min-h-[36px] sm:min-h-[38px] px-3 sm:px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+                activeTab === 'ledger'
+                  ? 'bg-[#E5B84B] text-[#060D1C]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <ReceiptText className="w-3.5 h-3.5" />
+              {l.tabLedger}
+            </button>
           </div>
 
-          <div className="inline-flex items-center gap-2.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/35 px-4 py-2.5">
+          <div className="hidden sm:inline-flex items-center gap-2.5 rounded-xl bg-[#0E1A30] border border-[#E5B84B]/35 px-4 py-2.5 shrink-0">
             <Coins className="w-5 h-5 text-[#E5B84B]" />
             <span className="font-mono-num text-lg font-bold text-[#F2C964]">
               {profile.goldCoins.toLocaleString()}
@@ -556,7 +612,7 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
             </div>
           </section>
         </div>
-      ) : (
+      ) : activeTab === 'awards' ? (
         <div className="space-y-10">
           {/* Achievements Grid */}
           <section className="space-y-4">
@@ -712,6 +768,73 @@ export const RewardsShopView: React.FC<RewardsShopViewProps> = ({
             </div>
           </section>
         </div>
+      ) : (
+        <section className="rounded-2xl bg-[#0E1A30] border border-white/10 p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-white/10">
+            <div className="space-y-1">
+              <h2 className="font-display font-bold text-xl text-white flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                {l.ledgerTitle}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-400 max-w-2xl leading-relaxed">
+                {l.ledgerLockNote}
+              </p>
+            </div>
+            <span className="font-mono-num text-xs text-emerald-300 shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-950/40 px-3 py-1.5">
+              <Lock className="w-3.5 h-3.5" />
+              {transactions.length}
+            </span>
+          </div>
+
+          {transactions.length === 0 ? (
+            <div className="rounded-xl bg-[#060D1C]/60 border border-white/8 p-8 text-center text-sm text-slate-400">
+              {l.ledgerEmpty}
+            </div>
+          ) : (
+            <div className="divide-y divide-white/8 rounded-xl border border-white/10 bg-[#060D1C]/50 overflow-hidden">
+              {transactions.map((tx) => {
+                const isGain = tx.goldDelta >= 0;
+                const formattedDate = (() => {
+                  try {
+                    return new Date(tx.createdAt).toLocaleString(
+                      lang === 'vi' ? 'vi-VN' : lang === 'ja' ? 'ja-JP' : lang === 'es' ? 'es-ES' : 'en-US',
+                      { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
+                    );
+                  } catch {
+                    return tx.createdAt.slice(0, 16);
+                  }
+                })();
+                return (
+                  <div
+                    key={tx.txId}
+                    className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-white/[0.02] transition-colors"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-white truncate">{tx.label}</span>
+                      </div>
+                      <div className="text-[11px] font-mono-num text-slate-400">
+                        {formattedDate} · {tx.type.replace(/_/g, ' ')}
+                      </div>
+                    </div>
+                    <div className="flex items-center sm:flex-col sm:items-end justify-between gap-1 shrink-0">
+                      <span
+                        className={`font-mono-num text-sm font-bold ${
+                          isGain ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {isGain ? `+${tx.goldDelta.toLocaleString()}` : tx.goldDelta.toLocaleString()} Gold
+                      </span>
+                      <span className="text-[11px] font-mono-num text-slate-400">
+                        {l.balanceAfterLabel}: {tx.balanceAfter.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

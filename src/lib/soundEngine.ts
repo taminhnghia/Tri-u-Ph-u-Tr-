@@ -4,6 +4,7 @@ class StudioSoundEngine {
   private musicEnabled = false;
   private sfxVolume = 0.85;
   private musicVolume = 0.7;
+  private duckMultiplier = 1.0;
   private hapticsEnabled = true;
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private activeTier: 1 | 2 | 3 | null = null;
@@ -45,6 +46,18 @@ class StudioSoundEngine {
 
   public getMusicVolume(): number {
     return this.musicVolume;
+  }
+
+  /**
+   * Automatically reduces background tension music volume (~28%) while the Voice MC is speaking,
+   * then restores full music volume once narration ends.
+   */
+  public setDucking(ducked: boolean): void {
+    this.duckMultiplier = ducked ? 0.28 : 1.0;
+  }
+
+  public isDucked(): boolean {
+    return this.duckMultiplier < 0.99;
   }
 
   public setHapticsEnabled(val: boolean): void {
@@ -107,7 +120,7 @@ class StudioSoundEngine {
 
   private ambientPulse(freq: number, duration: number, volume: number): void {
     const ctx = this.getContext();
-    const scaledVol = volume * this.musicVolume;
+    const scaledVol = volume * this.musicVolume * this.duckMultiplier;
     if (!ctx || !this.musicEnabled || scaledVol <= 0.0002) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();

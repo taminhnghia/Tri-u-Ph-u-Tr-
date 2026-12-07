@@ -22,6 +22,10 @@ interface SettingsBackupModalProps {
   sfxVolume: number;
   musicVolume: number;
   hapticsEnabled: boolean;
+  voiceEnabled: boolean;
+  voiceRate: number;
+  voiceReadOptions: boolean;
+  voiceReadExplanation: boolean;
   liteMode: boolean;
   largeText: boolean;
   colorblindMode: boolean;
@@ -30,6 +34,10 @@ interface SettingsBackupModalProps {
   onChangeSfxVolume: (v: number) => void;
   onChangeMusicVolume: (v: number) => void;
   onToggleHaptics: () => void;
+  onToggleVoice: () => void;
+  onChangeVoiceRate: (rate: number) => void;
+  onToggleVoiceReadOptions: () => void;
+  onToggleVoiceReadExplanation: () => void;
   onToggleLiteMode: () => void;
   onToggleLargeText: () => void;
   onToggleColorblindMode: () => void;
@@ -189,6 +197,10 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
   sfxVolume,
   musicVolume,
   hapticsEnabled,
+  voiceEnabled,
+  voiceRate,
+  voiceReadOptions,
+  voiceReadExplanation,
   liteMode,
   largeText,
   colorblindMode,
@@ -197,6 +209,10 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
   onChangeSfxVolume,
   onChangeMusicVolume,
   onToggleHaptics,
+  onToggleVoice,
+  onChangeVoiceRate,
+  onToggleVoiceReadOptions,
+  onToggleVoiceReadExplanation,
   onToggleLiteMode,
   onToggleLargeText,
   onToggleColorblindMode,
@@ -364,6 +380,91 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
                 >
                   {hapticsEnabled ? ui.on : ui.off}
                 </button>
+              </div>
+
+              {/* Voice MC Reading Controls + Auto-Ducking */}
+              <div className="space-y-3 border-t border-white/10 pt-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-white">
+                      {lang === 'vi' ? 'MC Đọc câu hỏi & Tự giảm nhạc nền' : 'Voice MC & Auto Music Ducking'}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {lang === 'vi'
+                        ? 'Nhạc căng thẳng tự giảm còn 28% lúc MC đang đọc để nghe rõ chữ.'
+                        : 'Tension music automatically ducks to 28% while the MC speaks.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleVoice}
+                    className={`min-h-[34px] shrink-0 rounded-xl px-3.5 py-1 text-xs font-bold ${
+                      voiceEnabled
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {voiceEnabled ? ui.on : ui.off}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-300">
+                    {lang === 'vi' ? 'Tốc độ đọc MC' : 'MC Speech Speed'}
+                  </span>
+                  <div className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-slate-950/60 p-1">
+                    {[1.0, 1.15, 1.25].map((speed) => (
+                      <button
+                        key={speed}
+                        type="button"
+                        onClick={() => onChangeVoiceRate(speed)}
+                        className={`min-h-[30px] rounded-lg px-2.5 font-mono-num text-xs font-bold transition-colors ${
+                          Math.abs(voiceRate - speed) < 0.04
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {speed.toFixed(2).replace(/\.00$/, '.0')}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-300">
+                    {lang === 'vi' ? 'Phạm vi đọc câu hỏi' : 'Question Read Scope'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onToggleVoiceReadOptions}
+                    className="min-h-[34px] rounded-xl border border-white/15 bg-white/5 px-3 py-1 font-semibold text-amber-300 hover:bg-white/10"
+                  >
+                    {voiceReadOptions
+                      ? lang === 'vi'
+                        ? 'Đọc câu hỏi + cả 4 đáp án'
+                        : 'Question + All 4 Options'
+                      : lang === 'vi'
+                        ? 'Chỉ đọc câu hỏi (Tốc độ cao)'
+                        : 'Question Only (Fast)'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-300">
+                    {lang === 'vi' ? 'Tự đọc giải thích sau khi chốt đáp án' : 'Auto-read Explanation After Reveal'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onToggleVoiceReadExplanation}
+                    className={`min-h-[34px] rounded-xl px-3.5 py-1 text-xs font-bold ${
+                      voiceReadExplanation
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {voiceReadExplanation ? ui.on : ui.off}
+                  </button>
+                </div>
               </div>
             </div>
           </section>
